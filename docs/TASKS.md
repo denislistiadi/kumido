@@ -1,0 +1,75 @@
+# TASKS.md — Kumido Implementation Backlog (Phase 1)
+
+Aturan eksekusi: Kerjakan secara berurutan per Milestone. Jangan centang `[x]` sebelum `ruff`, `mypy`, dan `pytest` lulus.
+
+---
+
+## Milestone 0: Bootstrap & Docker Dev/Prod Parity
+- [ ] **M0-T1: Project & Tooling Init**
+  Inisialisasi proyek Python 3.12 (`kumido`) dengan `uv`, `pyproject.toml`, konfigurasi `ruff`, `mypy`, `pytest-asyncio`, `.env.example`, `src/config.py` (`pydantic-settings`), dan `src/logging.py` (`structlog` JSON).
+  *DoD:* `uv sync` dan `uv run pytest` berjalan tanpa error.
+- [ ] **M0-T2: Default Workflow & Agent Configs**
+  Buat `configs/agents.yaml` (role `coder`, `qa`, plus contoh terkomentar `product_researcher` dan `marketing`) dan `configs/workflows/engineering.yaml`.
+  *DoD:* File YAML valid dan mencerminkan aturan transisi di `docs/SPEC.md`.
+- [ ] **M0-T3: Docker Compose & Reverse Proxy Setup**
+  Buat `deploy/Dockerfile.api`, `deploy/Dockerfile.worker` (Python + `uv` + `git` + OpenCode CLI), `deploy/Caddyfile`, `compose.yaml`, `compose.override.yaml`, dan `compose.prod.yaml`.
+  *DoD:* `docker compose config` valid tanpa warning fatal; container `postgres`, `redis`, dan `api` (`/health`) bisa menyala lokal.
+
+---
+
+## Milestone 1: Pure Domain Core (Zero Infra Dependencies)
+- [ ] **M1-T1: Domain Entities, Handoff Models & Ports**
+  Implementasikan entitas (`Project`, `Card` dengan format kode `KMD-<seq>`, `AgentRun`, `HandoffReport`, `AuditEvent`), kontrak Pydantic `HandoffPayload`, dan interface abstrak di `src/domain/ports/`.
+  *DoD:* Tidak ada impor framework/DB di `src/domain/`.
+- [ ] **M1-T2: Config-Driven Workflow State Machine**
+  Implementasikan `WorkflowDefinition`, `YAMLConfigLoader`, dan `WorkflowStateMachine` lengkap dengan validasi transisi, *loop breaker* `max_retries`, dan dukungan kolom dinamis.
+  *DoD:* Unit test mencakup: transisi normal, revisi QA->Coder di bawah batas, pemblokiran saat `retry_count == max_retries`, dan skenario workflow kustom dengan kolom tambahan (`research`).
+
+---
+
+## Milestone 2: Persistence, Migrations & Auth
+- [ ] **M2-T1: SQLAlchemy 2.0 Async Models & Alembic Setup**
+  Buat ORM models untuk 5 tabel di `docs/SPEC.md` (termasuk `card_prefix` default `KMD` dan `next_card_seq` pada `projects`), konfigurasi Alembic async, dan migrasi awal (`001_initial_schema`).
+  *DoD:* `alembic upgrade head` sukses berjalan di PostgreSQL Docker.
+- [ ] **M2-T2: Repository Implementations**
+  Implementasikan repository PostgreSQL untuk `Project`, `Card` (dengan generasi kode atomik `KMD-<seq>` via `SELECT ... FOR UPDATE`), `AgentRun`, `HandoffReport`, dan `AuditEvent` mengikuti domain ports.
+  *DoD:* Integration test CRUD, keunikan kode `KMD-*` saat konkuren, dan query riwayat run berjalan lulus.
+- [ ] **M2-T3: Single-Admin JWT Cookie Auth**
+  Implementasikan autentikasi admin tunggal berbasis env (`ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `JWT_SECRET`) dengan `HttpOnly` cookie, endpoint `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, dan dependency guard.
+  *DoD:* Request tanpa cookie ke endpoint terlindungi mengembalikan `401`.
+
+---
+
+## Milestone 3: Git Worktree & OpenCode Execution Engine
+- [ ] **M3-T1: Isolated Git Worktree Manager**
+  Implementasikan `WorktreeManager` di `src/infrastructure/git/` untuk clone repo bare/mirror di `/workspaces/<slug>/repo.git`, membuat branch `kumido/kmd-<seq>` + worktree terisolasi, menambahkan `.kumido/` ke `.git/info/exclude`, mengambil `git diff`, dan cleanup worktree.
+  *DoD:* Test dengan repo git temporer memverifikasi isolasi antar 2 card tanpa bentrok file, tanpa mengotori `git status` dengan `.kumido/`, dan tanpa menyentuh branch `main`.
+- [ ] **M3-T2: OpenCode CLI Runner + Process Tree Control**
+  Implementasikan `OpenCodeCliRunner` menggunakan `asyncio.create_subprocess_exec`, streaming baris stdout/stderr via callback async, timeout enforcement, pembunuhan process tree via `psutil`, serta pembacaan & validasi `.kumido/handoff.json`.
+  *DoD:* Unit test dengan mock CLI command memverifikasi streaming log, fallback saat `.kumido/handoff.json` tidak ada/invalid, dan terminasi child process saat cancel.
+
+---
+
+## Milestone 4: ARQ Worker, Orchestration API & Live SSE
+- [ ] **M4-T1: Application Use Cases**
+  Implementasikan `CreateProject`, `CreateCard`, `MoveCard` (memicu enqueue job jika kolom punya agent), `CancelRun`, dan `ApproveCard` (merge/tutup card dengan audit event).
+  *DoD:* Unit test use-case dengan mock ports lulus.
+- [ ] **M4-T2: ARQ Worker + Concurrency Semaphore + Orphan Recovery**
+  Implementasikan ARQ worker (`execute_agent_run`), `asyncio.Semaphore`, Redis Pub/Sub log publisher (`kumido:logs:{run_id}`) + listener cancel (`kumido:control:{run_id}`), penyimpanan periodik log ke DB, auto-handoff ke kolom berikutnya, dan pemulihan job `RUNNING` saat startup.
+  *DoD:* Worker berhasil memproses job end-to-end dan memublikasikan log ke Redis.
+- [ ] **M4-T3: FastAPI REST & Live SSE Endpoints**
+  Ekspos endpoint `/api/projects`, `/api/cards`, `/api/cards/{id}/move`, `/api/cards/{id}/diff`, `/api/runs/{id}/stream` (SSE), `/api/runs/{id}/cancel`, dan `/api/cards/{id}/approve`.
+  *DoD:* Endpoint terdaftar rapi di OpenAPI (`/docs`) dan SSE mengalirkan log secara real-time.
+
+---
+
+## Milestone 5: Minimal Kanban Web UI
+- [ ] **M5-T1: Frontend Scaffold & Auth View**
+  Inisialisasi SPA Kumido di `frontend/` (Vite + TypeScript + Tailwind), halaman Login, dan pemilih Project.
+  *DoD:* Build produksi `frontend/dist` bisa disajikan langsung oleh Caddy.
+- [ ] **M5-T2: Kanban Board & Card Creation**
+  Render kolom secara dinamis dari konfigurasi workflow API, tampilkan badge kode `KMD-*`, form buat card baru, dan aksi pindah kolom (drag-and-drop atau quick action) dengan indikator status (`RUNNING`, `BLOCKED`, `READY`).
+  *DoD:* Memindahkan card ke kolom `coding` memicu eksekusi worker di background.
+- [ ] **M5-T3: Wide Side Drawer (Brief, Live Log, Diff, Handoff)**
+  Saat card diklik, buka side drawer dengan 4 tab: Brief & Criteria, Live Log (via `EventSource` SSE + tombol Stop), Git Diff Viewer, dan Riwayat Handoff + tombol Approve.
+  *DoD:* Siklus penuh dari buat card `KMD-1` -> `@coder` -> `@qa` -> review diff -> Approve berjalan mulus di browser lokal.
