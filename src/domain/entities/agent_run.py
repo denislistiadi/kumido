@@ -29,6 +29,7 @@ class AgentRun:
     log_text: str = ""
     exit_code: int | None = None
     commit_sha: str | None = None
+    diff_text: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
     created_at: datetime | None = None

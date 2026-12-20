@@ -84,6 +84,7 @@ def agent_run_to_domain(model: AgentRunModel) -> AgentRun:
         log_text=model.log_text,
         exit_code=model.exit_code,
         commit_sha=model.commit_sha,
+        diff_text=model.diff_text,
         started_at=model.started_at,
         finished_at=model.finished_at,
         created_at=model.created_at,
@@ -100,6 +101,7 @@ def apply_agent_run(entity: AgentRun, model: AgentRunModel) -> None:
     model.log_text = entity.log_text
     model.exit_code = entity.exit_code
     model.commit_sha = entity.commit_sha
+    model.diff_text = entity.diff_text
     model.started_at = entity.started_at
     model.finished_at = entity.finished_at
 

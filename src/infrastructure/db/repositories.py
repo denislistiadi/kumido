@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.domain.entities.agent_run import AgentRun
+from src.domain.entities.agent_run import AgentRun, AgentRunStatus
 from src.domain.entities.audit_event import AuditEvent
 from src.domain.entities.card import Card, format_card_code
 from src.domain.entities.handoff_report import HandoffReport
@@ -135,6 +135,14 @@ class SqlAgentRunRepository:
         models = await self._session.scalars(
             select(AgentRunModel)
             .where(AgentRunModel.card_id == card_id)
+            .order_by(AgentRunModel.created_at.asc(), AgentRunModel.id.asc())
+        )
+        return [agent_run_to_domain(model) for model in models.all()]
+
+    async def list_by_status(self, status: AgentRunStatus) -> list[AgentRun]:
+        models = await self._session.scalars(
+            select(AgentRunModel)
+            .where(AgentRunModel.status == status.value)
             .order_by(AgentRunModel.created_at.asc(), AgentRunModel.id.asc())
         )
         return [agent_run_to_domain(model) for model in models.all()]

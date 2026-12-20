@@ -3,7 +3,7 @@
 from typing import Protocol
 from uuid import UUID
 
-from src.domain.entities.agent_run import AgentRun
+from src.domain.entities.agent_run import AgentRun, AgentRunStatus
 from src.domain.entities.audit_event import AuditEvent
 from src.domain.entities.card import Card
 from src.domain.entities.handoff_report import HandoffReport
@@ -42,6 +42,8 @@ class AgentRunRepository(Protocol):
     async def save(self, run: AgentRun) -> AgentRun: ...
 
     async def list_by_card(self, card_id: UUID) -> list[AgentRun]: ...
+
+    async def list_by_status(self, status: AgentRunStatus) -> list[AgentRun]: ...
 
 
 class HandoffReportRepository(Protocol):
