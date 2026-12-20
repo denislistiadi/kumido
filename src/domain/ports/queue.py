@@ -5,6 +5,10 @@ from uuid import UUID
 
 
 class JobQueue(Protocol):
-    """Enqueue work without exposing the concrete queue implementation."""
+    """Enqueue work and control signals without exposing the queue backend."""
 
     async def enqueue_agent_run(self, card_id: UUID, role_id: str) -> None: ...
+
+    async def request_cancel(self, run_id: UUID) -> None: ...
+
+    async def enqueue_worktree_cleanup(self, card_id: UUID) -> None: ...

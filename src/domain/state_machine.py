@@ -41,6 +41,11 @@ class WorkflowStateMachine:
     def __init__(self, workflow: WorkflowDefinition) -> None:
         self._workflow = workflow
 
+    @property
+    def initial_column_id(self) -> str:
+        """Return the single column configured as the workflow entry point."""
+        return self._workflow.initial_column.id
+
     def transition(self, card: Card, target_column: str) -> TransitionDecision:
         """Validate and resolve a manual card move."""
         self._ensure_not_blocked(card)

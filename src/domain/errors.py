@@ -15,6 +15,10 @@ class WorkflowConfigError(ConfigError):
     """Raised when a workflow definition violates its invariants."""
 
 
+class InvalidInputError(DomainError):
+    """Raised when an application use case receives invalid input."""
+
+
 class ProjectNotFoundError(DomainError):
     """Raised when a project cannot be found."""
 
@@ -29,6 +33,23 @@ class CardNotFoundError(DomainError):
     def __init__(self, card_id: UUID) -> None:
         self.card_id = card_id
         super().__init__(f"Card not found: {card_id}")
+
+
+class RunNotFoundError(DomainError):
+    """Raised when an agent run cannot be found."""
+
+    def __init__(self, run_id: UUID) -> None:
+        self.run_id = run_id
+        super().__init__(f"Run not found: {run_id}")
+
+
+class RunNotCancellableError(DomainError):
+    """Raised when a terminal agent run is asked to cancel."""
+
+    def __init__(self, run_id: UUID, status: str) -> None:
+        self.run_id = run_id
+        self.status = status
+        super().__init__(f"Run {run_id} in status {status} cannot be cancelled")
 
 
 class CardBlockedError(DomainError):
