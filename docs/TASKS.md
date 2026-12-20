@@ -21,12 +21,14 @@ Aturan eksekusi: Kerjakan secara berurutan per Milestone. Jangan centang `[x]` s
 ---
 
 ## Milestone 1: Pure Domain Core (Zero Infra Dependencies)
-- [ ] **M1-T1: Domain Entities, Handoff Models & Ports**
+- [x] **M1-T1: Domain Entities, Handoff Models & Ports**
   Implementasikan entitas (`Project`, `Card` dengan format kode `KMD-<seq>`, `AgentRun`, `HandoffReport`, `AuditEvent`), kontrak Pydantic `HandoffPayload`, dan interface abstrak di `src/domain/ports/`.
   *DoD:* Tidak ada impor framework/DB di `src/domain/`.
-- [ ] **M1-T2: Config-Driven Workflow State Machine**
+  *Catatan:* Entitas domain murni (`Project`, `Card` dengan `format_card_code`, `AgentRun`, `HandoffReport`, `AuditEvent`), `HandoffPayload`/`Verdict` Pydantic v2, typed errors, dan Protocol ports (`repositories`, `queue`); architecture test memastikan `src/domain/` bebas impor framework/DB/YAML.
+- [x] **M1-T2: Config-Driven Workflow State Machine**
   Implementasikan `WorkflowDefinition`, `YAMLConfigLoader`, dan `WorkflowStateMachine` lengkap dengan validasi transisi, *loop breaker* `max_retries`, dan dukungan kolom dinamis.
   *DoD:* Unit test mencakup: transisi normal, revisi QA->Coder di bawah batas, pemblokiran saat `retry_count == max_retries`, dan skenario workflow kustom dengan kolom tambahan (`research`).
+  *Catatan:* `WorkflowDefinition` tervalidasi, `YAMLConfigLoader` di `src/infrastructure/` untuk `agents.yaml` + `workflows/*.yaml`, dan `WorkflowStateMachine` config-driven dengan `on_pass`/`on_fail`/`on_needs_human`/`on_error`, loop breaker `max_retries`, serta test workflow kustom kolom `research`.
 
 ---
 
