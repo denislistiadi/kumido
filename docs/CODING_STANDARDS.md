@@ -101,15 +101,18 @@ frontend/src/
 │   ├── auth/           # Login view & auth hooks
 │   ├── board/          # KanbanBoard, KanbanColumn, CardTile, CreateCardModal
 │   └── drawer/         # CardDrawer, BriefTab, LiveLogTab, DiffTab, HandoffTab
-├── components/ui/      # Primitif tipis (Button, Badge, Input, Tabs) sesuai UI_DESIGN_SYSTEM.md
-├── lib/                # apiClient.ts, sseClient.ts, formatters.ts
-└── styles/             # tokens.css (CSS variables) & globals.css
+├── components/ui/      # Primitif shadcn/ui (Radix UI) padat gaya Origin UI — jangan hand-rolled
+├── lib/                # apiClient.ts, sseClient.ts, formatters.ts, utils.ts (cn)
+└── styles/             # tokens.css (CSS variables Washi/Sumi/Tokiwa + token tema shadcn) & globals.css
 ```
 
 Aturan ketat TypeScript & UI logic:
 - **Strict TypeScript:** Dilarang menggunakan `any` atau `@ts-ignore`. Tipe API response didefinisikan eksplisit sesuai kontrak OpenAPI backend.
 - **State Discipline:** Server state (projects, cards, runs, diff) dikelola oleh `@tanstack/react-query`. Hindari Redux/global store berat untuk state yang sebenarnya cukup hidup lokal di komponen atau URL (`?card=KMD-12`).
 - **Component Size:** Pisahkan komponen jika melewati ~150 baris, tetapi jangan memecah komponen kecil menjadi puluhan file 10 baris yang sulit ditelusuri.
+- **Component Library Discipline:** Kontrol interaktif/overlay wajib memakai primitif shadcn/ui (Radix UI) di `components/ui/` + `sonner` untuk toast. Dilarang membuat modal/drawer/select/dropdown hand-rolled dan dilarang memakai `framer-motion`/GSAP. Scafolding wajib `components.json`, alias `@/`, dan `cn(...)` dari `@/lib/utils`.
+- **Kanban DnD Discipline:** Wajib `@dnd-kit/core` (`DragOverlay`, `PointerSensor` distance 6, `KeyboardSensor` + announcements, validasi `transitions.manual`). Dilarang HTML5 drag-and-drop bawaan dan dilarang `@dnd-kit/sortable` sebelum backend mendukung urutan intra-kolom.
+- **Kontrak API/SSE/Diff:** Refaktor UI tidak boleh mengubah kontrak `apiClient.ts`, hooks React Query, `sseClient.ts`, maupun `diffParser.ts`.
 
 ---
 
@@ -117,4 +120,5 @@ Aturan ketat TypeScript & UI logic:
 - [ ] Tidak ada file `utils.py` / `helpers.py` generik yang jadi tempat sampah fungsi acak.
 - [ ] Tidak ada abstraksi yang hanya punya 1 implementasi kecuali memang `Port` di batas Clean Architecture (`db`, `queue`, `git`, `runner`).
 - [ ] Seluruh error domain ditangani eksplisit dan tercatat di `structlog` dengan konteks `card_id` / `run_id`.
-- [ ] Kode lulus `uv run ruff check .`, `uv run mypy src`, dan `uv run pytest`.
+- [ ] Frontend memakai primitif shadcn/ui (Radix UI) di `components/ui/`, `sonner` untuk toast, `@dnd-kit/core` untuk Kanban DnD, dan `cn(...)` dari `@/lib/utils`.
+- [ ] Kode lulus `uv run ruff check .`, `uv run mypy src`, dan `uv run pytest`; frontend lulus `npx tsc --noEmit` dan `npm run build`.

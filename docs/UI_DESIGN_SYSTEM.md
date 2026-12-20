@@ -87,7 +87,8 @@ Gunakan token CSS berikut sebagai satu-satunya sumber warna (diikat ke konfigura
   - Dilarang `rounded-2xl` / `rounded-3xl` untuk elemen kerja atau tombol berbentuk kapsul besar (`rounded-full`) untuk aksi utama.
 
 ### Anatomi Kanban Board & Kartu
-- **Top Bar Ringkas (`52px`):** Hanya memuat logo teks **Kumido**, *project switcher*, tombol `+ New Card`, dan status autentikasi/logout. Tanpa *hero banner*, ucapan *"Welcome back!"*, atau statistik KPI palsu di atas papan.
+- **Top Bar Ringkas (`56px`):** Hanya memuat logo teks **Kumido**, *project switcher* (`Select` Radix), tombol `+ New Card`, dan status autentikasi/logout. Tanpa *hero banner*, ucapan *"Welcome back!"*, atau statistik KPI palsu di atas papan.
+- **Kolom Konsisten:** Lebar kolom `310px–320px`, header memuat label kolom, counter monospace `tabular-nums`, dan indikator mode/agent yang halus. Empty state kolom tenang tanpa ilustrasi dekoratif.
 - **Kartu Padat & Jelas (Maks. 3 Baris Informasi):**
   1. Baris atas: Kode `KMD-12` (monospace) di kiri + indikator status ringkas di kanan (`RUNNING`, `BLOCKED`, `READY`).
   2. Baris tengah: Judul kartu maksimal 2 baris (`line-clamp-2`).
@@ -105,10 +106,40 @@ Gunakan token CSS berikut sebagai satu-satunya sumber warna (diikat ke konfigura
 
 ---
 
-## 4. Hard Anti-Slop Audit (Wajib Dicek Saat M5)
+## 4. Component Library Policy — 100% Gratis & Ringan (STRICT)
+- Seluruh kontrol interaktif dan overlay (`Button`, `Badge`, `Input`, `Textarea`, `Label`, `Dialog`, `Sheet`, `Select`, `DropdownMenu`, `Tabs`, `ScrollArea`, `Separator`, `Tooltip`, `Alert`, `Toast`) **WAJIB** dibangun memakai primitif **shadcn/ui (Radix UI)** di `frontend/src/components/ui/` dengan proporsi padat bergaya **Origin UI**, dan `sonner` untuk toast.
+- **Dilarang keras** membuat modal, drawer, select, atau dropdown interaktif *hand-rolled* dari nol.
+- **Dilarang** memasang library berbayar maupun runtime animasi berat (`framer-motion`, `motion`, GSAP).
+- Setiap komponen yang diambil dari registry eksternal (shadcn / Origin UI) wajib langsung dibersihkan dari:
+  - warna hardcoded, gradasi, `shadow-lg`/`shadow-xl`, `rounded-2xl`/`rounded-3xl`,
+  - impor Next.js (`next/link`, `next/image`),
+  lalu diikat **100%** ke variabel CSS di `frontend/src/styles/tokens.css` (termasuk pemetaan token tema shadcn: `--background`, `--foreground`, `--card`, `--popover`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive`, `--border`, `--input`, `--ring`, `--radius`).
+- Gunakan `<Toaster />` dari `sonner` di root aplikasi untuk notifikasi tenang (copy branch, create/approve card, stop run, atau error `409`).
+
+## 5. Kanban Drag-and-Drop Policy (STRICT)
+- Interaksi papan Kanban wajib memakai **`@dnd-kit/core`** dengan:
+  - `DragOverlay` untuk pratinjau kartu saat di-drag,
+  - `PointerSensor` dengan `activationConstraint: { distance: 6 }` agar klik kartu tetap membuka Side Drawer (`?card=<uuid>`),
+  - `KeyboardSensor` lengkap dengan pengumuman aksesibilitas (`accessibility.announcements`) sehingga kartu dapat diangkat, dipindah antar kolom dengan tombol panah, dijatuhkan, atau dibatalkan (`Escape`),
+  - validasi target drop berbasis `transitions.manual` dari kolom asal workflow.
+- **Dilarang** memakai HTML5 drag-and-drop bawaan (`draggable`, `onDrop`, `onDragStart`, `onDragOver`, `onDragLeave`, `dataTransfer`).
+- **Dilarang** menambah `@dnd-kit/sortable` sebelum backend menyimpan urutan intra-kolom.
+- Hanya kolom target valid yang mendapat highlight tenang saat hover (`--accent-primary` border + `--accent-tint` background). Kartu pada kolom tanpa transisi manual wajib `disabled: true` pada `useDraggable`.
+- Pratinjau `DragOverlay` memakai elevasi tipis khusus drag (tanpa `shadow-xl`/`shadow-2xl`, tanpa rotasi berlebihan, tanpa `scale-105`) dengan `dropAnimation` cepat (`140ms ease-out`); kartu sumber meredup (`opacity-40`) selama di-drag. Tombol pemicu `MoveMenu` wajib menghentikan propagasi pointer (`onPointerDown` `stopPropagation`).
+
+## 6. Frontend Scaffolding Rule (STRICT)
+- Wajib memakai `frontend/components.json`, path alias `@/` di `tsconfig.json` dan `vite.config.ts`, serta utilitas `cn(...)` (`clsx` + `tailwind-merge`) di `frontend/src/lib/utils.ts`.
+- Jangan menggandakan helper class-name di file lain; seluruh penggabungan className komponen memakai `cn(...)`.
+
+---
+
+## 7. Hard Anti-Slop Audit (Wajib Dicek Setiap Perubahan UI)
 Sebelum menyelesaikan task UI apa pun, pastikan:
 - [ ] Tidak ada warna ungu/indigo/neon/gradasi AI di seluruh `frontend/src/`.
 - [ ] Tidak ada emoji di label UI, heading, atau tombol.
+- [ ] Tidak ada `shadow-lg`/`shadow-xl` pada kartu diam, `rounded-2xl`/`rounded-3xl`, maupun `framer-motion`.
 - [ ] Tidak ada teks generik ala AI (*"Supercharge your workflow"*, *"AI-powered magic"*, *"Let our agents handle it"*). Gunakan microcopy operasional singkat (*"No active runs"*, *"Waiting for QA verdict"*, *"2 files changed"*).
-- [ ] Semua angka, kode `KMD-*`, timestamp, dan log memakai font monospace + `tabular-nums`.
+- [ ] Semua angka, kode `KMD-*`, timestamp, log, dan diff memakai font monospace (`JetBrains Mono`) + `tabular-nums`.
+- [ ] Seluruh kontrol interaktif/overlay berasal dari primitif shadcn/Radix di `frontend/src/components/ui/`; tidak ada modal/drawer/select/dropdown hand-rolled.
+- [ ] Drag-and-drop Kanban memakai `@dnd-kit/core` tanpa atribut HTML5 drag bawaan dan tanpa `@dnd-kit/sortable`.
 - [ ] Tampilan tetap rapi di layar desktop lebar tanpa *horizontal overflow* di luar area scroll Kanban.

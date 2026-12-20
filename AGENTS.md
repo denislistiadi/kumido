@@ -18,7 +18,7 @@ Dilarang mengganti stack inti berikut tanpa persetujuan eksplisit user:
 - **Process & Logging:** `asyncio.subprocess`, `psutil`, `structlog` (JSON stdout)
 - **Proxy & Infra:** Docker Compose (`compose.yaml`, `compose.override.yaml`, `compose.prod.yaml`), Caddy 2
 - **Testing & Linting:** `pytest`, `pytest-asyncio`, `ruff`, `mypy`
-- **Frontend:** SPA terpisah di folder `frontend/` (Vite + TypeScript + Tailwind CSS)
+- **Frontend:** SPA terpisah di folder `frontend/` (Vite + TypeScript + Tailwind CSS, shadcn/ui di atas Radix UI, sonner, `@dnd-kit/core`)
 
 ## 3. Clean Architecture Boundaries (STRICT)
 Patuhi arah dependensi berikut secara ketat:
@@ -44,6 +44,10 @@ Patuhi arah dependensi berikut secara ketat:
 6. **Observability & Audit:**
    - Gunakan `structlog` dalam format JSON (dilarang memakai `print()`).
    - Setiap eksekusi agent wajib meninggalkan jejak audit di database (prompt snapshot, agent role, model, status, exit code, durasi, commit hash).
+7. **Frontend Component, DnD & Scaffolding Policy (STRICT):**
+   - Seluruh kontrol interaktif dan overlay (`Button`, `Badge`, `Input`, `Textarea`, `Label`, `Dialog`, `Sheet`, `Select`, `DropdownMenu`, `Tabs`, `ScrollArea`, `Separator`, `Tooltip`, `Alert`, `Toast`) wajib memakai primitif **shadcn/ui (Radix UI)** di `frontend/src/components/ui/` dengan proporsi padat gaya **Origin UI**, plus `sonner` untuk toast. Dilarang keras membuat modal, drawer, select, atau dropdown interaktif hand-rolled; dilarang memasang library berbayar atau runtime animasi berat (`framer-motion`, `motion`, GSAP). Komponen hasil salin registry eksternal wajib langsung dibersihkan dari warna hardcoded, gradasi, `shadow-lg/xl`, `rounded-2xl/3xl`, dan impor Next.js, lalu diikat 100% ke variabel CSS di `frontend/src/styles/tokens.css`.
+   - Interaksi drag-and-drop Kanban wajib memakai `@dnd-kit/core` dengan `DragOverlay`, `PointerSensor` (`activationConstraint.distance: 6`), `KeyboardSensor` beserta pengumuman aksesibilitas, dan validasi target drop berdasarkan `transitions.manual` workflow. Dilarang memakai HTML5 drag-and-drop bawaan (`draggable`, `onDrop`, `onDragStart`, `onDragOver`, `onDragLeave`, `dataTransfer`) dan dilarang menambah `@dnd-kit/sortable` sebelum backend menyimpan urutan intra-kolom.
+   - Scaffolding frontend wajib memakai `frontend/components.json`, path alias `@/`, dan utilitas `cn(...)` (`clsx` + `tailwind-merge`) di `frontend/src/lib/utils.ts`.
 
 ## 5. Development Workflow Protocol
 Saat mengerjakan tugas dari `docs/TASKS.md`:
