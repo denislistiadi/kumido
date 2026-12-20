@@ -1,0 +1,41 @@
+:root {
+  /* Surfaces — Warm Washi Paper & Architectural Stone */
+  --bg-canvas: #f5f2eb; /* Latar utama board */
+  --bg-surface: #fcfbf8; /* Kartu Kanban, drawer, modal */
+  --bg-column: #ece8df; /* Jalur kolom Kanban & area sekunder */
+  --bg-hover: #e4dfd4; /* Interaksi hover halus */
+  --border-hairline: #dcd6ca; /* Garis batas utama 1px */
+  --border-strong: #c2bbae; /* Fokus input / pemisah tegas */
+
+  /* Typography — Sumi Charcoal Ink */
+  --ink-primary: #1a1916; /* Judul, teks utama */
+  --ink-secondary: #57534a; /* Label, deskripsi, tab non-aktif */
+  --ink-muted: #878277; /* Timestamp, metadata sekunder */
+
+  /* Primary Brand Accent — Tokiwa Pine (Tenang & Berwibawa) */
+  --accent-primary: #1f4e3d; /* Tombol aksi utama, indikator tab aktif */
+  --accent-hover: #173c2f;
+  --accent-tint: #e4efea; /* Highlight halus item terpilih */
+  --accent-ink: #fcfbf8;
+
+  /* Semantic Pigments — Muted Earthy Status (Bukan Neon) */
+  --status-running-fg: #945d0e;
+  --status-running-bg: #fbf1df;
+  --status-pass-fg: #215940;
+  --status-pass-bg: #e5f1ea;
+  --status-fail-fg: #b33a27; /* Vermilion Seal (Shu-iro) untuk error/blocked/stop */
+  --status-fail-bg: #faeae6;
+  --status-idle-fg: #57534a;
+  --status-idle-bg: #e8e3d9;
+
+  /* Terminal & Git Diff — Dark Sumi Ink (Kontras tinggi untuk pembacaan kode) */
+  --term-bg: #161614;
+  --term-surface: #1f1f1b;
+  --term-border: #2e2d28;
+  --term-text: #eae6dc;
+  --term-muted: #8e8a7e;
+  --diff-add-bg: #1b3025;
+  --diff-add-fg: #7ed4a8;
+  --diff-del-bg: #361d19;
+  --diff-del-fg: #f29b8e;
+}
