@@ -49,12 +49,14 @@ Aturan eksekusi: Kerjakan secara berurutan per Milestone. Jangan centang `[x]` s
 ---
 
 ## Milestone 3: Git Worktree & OpenCode Execution Engine
-- [ ] **M3-T1: Isolated Git Worktree Manager**
+- [x] **M3-T1: Isolated Git Worktree Manager**
   Implementasikan `WorktreeManager` di `src/infrastructure/git/` untuk clone repo bare/mirror di `/workspaces/<slug>/repo.git`, membuat branch `kumido/kmd-<seq>` + worktree terisolasi, menambahkan `.kumido/` ke `.git/info/exclude`, mengambil `git diff`, dan cleanup worktree.
   *DoD:* Test dengan repo git temporer memverifikasi isolasi antar 2 card tanpa bentrok file, tanpa mengotori `git status` dengan `.kumido/`, dan tanpa menyentuh branch `main`.
-- [ ] **M3-T2: OpenCode CLI Runner + Process Tree Control**
+  *Catatan:* `GitWorktreeManager` dengan mirror clone/fetch via `asyncio.create_subprocess_exec`, lock per slug, branch `kumido/<card_code_lowercase>` + worktree terisolasi, penulisan `.kumido/` ke `info/exclude`, `get_diff`, `get_head_sha`, dan `remove_worktree` idempoten; test repo git temporer memverifikasi isolasi 2 card, metadata tidak mengotori `git status`, diff/HEAD akurat, fetch upstream, dan `main` tidak tersentuh.
+- [x] **M3-T2: OpenCode CLI Runner + Process Tree Control**
   Implementasikan `OpenCodeCliRunner` menggunakan `asyncio.create_subprocess_exec`, streaming baris stdout/stderr via callback async, timeout enforcement, pembunuhan process tree via `psutil`, serta pembacaan & validasi `.kumido/handoff.json`.
   *DoD:* Unit test dengan mock CLI command memverifikasi streaming log, fallback saat `.kumido/handoff.json` tidak ada/invalid, dan terminasi child process saat cancel.
+  *Catatan:* `OpenCodeCliRunner` dengan command injectable (default `opencode`), streaming stdout/stderr line-based konkuren tanpa deadlock, timeout dan `asyncio.Event` cancel yang mematikan seluruh process tree via `psutil`, serta validasi `HandoffPayload` dengan fallback `NEEDS_HUMAN` + diagnostik untuk file hilang/JSON rusak/validasi gagal; test mock berbasis `sys.executable -c` mencakup streaming, fallback, timeout, dan pembunuhan child process.
 
 ---
 
