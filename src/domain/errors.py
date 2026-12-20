@@ -15,6 +15,14 @@ class WorkflowConfigError(ConfigError):
     """Raised when a workflow definition violates its invariants."""
 
 
+class ProjectNotFoundError(DomainError):
+    """Raised when a project cannot be found."""
+
+    def __init__(self, project_id: UUID) -> None:
+        self.project_id = project_id
+        super().__init__(f"Project not found: {project_id}")
+
+
 class CardNotFoundError(DomainError):
     """Raised when a card cannot be found."""
 
