@@ -61,12 +61,14 @@ Aturan eksekusi: Kerjakan secara berurutan per Milestone. Jangan centang `[x]` s
 ---
 
 ## Milestone 4: ARQ Worker, Orchestration API & Live SSE
-- [ ] **M4-T1: Application Use Cases**
+- [x] **M4-T1: Application Use Cases**
   Implementasikan `CreateProject`, `CreateCard`, `MoveCard` (memicu enqueue job jika kolom punya agent), `CancelRun`, dan `ApproveCard` (merge/tutup card dengan audit event).
   *DoD:* Unit test use-case dengan mock ports lulus.
-- [ ] **M4-T2: ARQ Worker + Concurrency Semaphore + Orphan Recovery**
+  *Catatan:* Use case `CreateProjectUseCase`, `CreateCardUseCase`, `MoveCardUseCase`, `CancelRunUseCase`, dan `ApproveCardUseCase` di `src/application/`; alokasi kode kartu lewat `CardRepository.next_card_code`, validasi transisi lewat `WorkflowStateMachine`, enqueue agent/cleanup lewat port `JobQueue`, dan audit event untuk setiap aksi; unit test dengan fake ports lulus.
+- [x] **M4-T2: ARQ Worker + Concurrency Semaphore + Orphan Recovery**
   Implementasikan ARQ worker (`execute_agent_run`), `asyncio.Semaphore`, Redis Pub/Sub log publisher (`kumido:logs:{run_id}`) + listener cancel (`kumido:control:{run_id}`), penyimpanan periodik log ke DB, auto-handoff ke kolom berikutnya, dan pemulihan job `RUNNING` saat startup.
   *DoD:* Worker berhasil memproses job end-to-end dan memublikasikan log ke Redis.
+  *Catatan:* `ArqJobQueue`, `AgentPromptBuilder`, dan worker ARQ `execute_agent_run`/`cleanup_card_worktree` dengan semaphore `MAX_CONCURRENCY`, Pub/Sub log/cancel, flush log periodik, penyimpanan `commit_sha`/`diff_text`/handoff, auto-handoff config-driven dengan loop breaker, serta orphan recovery `worker_restarted`; migrasi `002_add_run_diff_text` dan perbaikan fetch mirror agar branch kartu tidak ter-prune saat retry; integration test dengan mock runner, Redis, dan repo git lokal lulus.
 - [ ] **M4-T3: FastAPI REST & Live SSE Endpoints**
   Ekspos endpoint `/api/projects`, `/api/cards`, `/api/cards/{id}/move`, `/api/cards/{id}/diff`, `/api/runs/{id}/stream` (SSE), `/api/runs/{id}/cancel`, dan `/api/cards/{id}/approve`.
   *DoD:* Endpoint terdaftar rapi di OpenAPI (`/docs`) dan SSE mengalirkan log secara real-time.
