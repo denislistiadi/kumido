@@ -1,0 +1,91 @@
+name: kumido
+
+x-app-environment: &app-environment
+  APP_ENV: ${APP_ENV:-development}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  CONFIGS_DIR: ${CONFIGS_DIR:-configs}
+  DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER:-kumido}:${POSTGRES_PASSWORD:-kumido}@postgres:5432/${POSTGRES_DB:-kumido}"
+  REDIS_URL: "redis://redis:6379/0"
+  MAX_CONCURRENCY: ${MAX_CONCURRENCY:-2}
+  WORKSPACES_ROOT: ${WORKSPACES_ROOT:-/workspaces}
+
+services:
+  proxy:
+    image: caddy:2-alpine
+    environment:
+      CADDY_SITE_ADDRESS: "${CADDY_SITE_ADDRESS:-:80}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api
+    environment: *app-environment
+    expose:
+      - "8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.worker
+    init: true
+    environment: *app-environment
+    volumes:
+      - workspaces:/workspaces
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kumido}
+      POSTGRES_USER: ${POSTGRES_USER:-kumido}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kumido}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pg_data:
+  redis_data:
+  workspaces:
+  caddy_data:

@@ -1,0 +1,31 @@
+services:
+  proxy:
+    ports:
+      - "80:80"
+
+  api:
+    volumes:
+      - .:/app
+    environment:
+      WATCHFILES_FORCE_POLLING: "true"
+    command:
+      - uvicorn
+      - src.interfaces.api.main:app
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8000"
+      - --reload
+
+  worker:
+    volumes:
+      - .:/app
+      - workspaces:/workspaces
+
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"

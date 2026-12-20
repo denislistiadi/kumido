@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+.venv
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.kumido
+**/__pycache__
+**/*.py[cod]
+tests
+docs
+frontend

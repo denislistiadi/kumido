@@ -1,0 +1,27 @@
+services:
+  proxy:
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+  api:
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+
+  worker:
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+
+  postgres:
+    restart: unless-stopped
+
+  redis:
+    restart: unless-stopped
