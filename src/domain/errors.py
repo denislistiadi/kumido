@@ -37,3 +37,23 @@ class CardBlockedError(DomainError):
 
 class InvalidTransitionError(DomainError):
     """Raised when the workflow does not allow the requested transition."""
+
+
+class WorktreeError(DomainError):
+    """Raised when a git repository or worktree operation fails."""
+
+
+class RunnerError(DomainError):
+    """Raised when an agent CLI process cannot be started or managed."""
+
+
+class RunnerTimeoutError(RunnerError):
+    """Raised when an agent CLI run exceeds its configured timeout."""
+
+    def __init__(self, timeout_seconds: float) -> None:
+        self.timeout_seconds = timeout_seconds
+        super().__init__(f"Agent run timed out after {timeout_seconds:g} seconds")
+
+
+class RunnerCancelledError(RunnerError):
+    """Raised when an agent CLI run is cancelled before completion."""
