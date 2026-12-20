@@ -58,10 +58,11 @@ def settings(password_hash: str) -> Settings:
 @pytest.fixture
 def client(settings: Settings) -> Iterator[TestClient]:
     app.dependency_overrides[get_settings] = lambda: settings
+    test_client = TestClient(app)
     try:
-        with TestClient(app) as test_client:
-            yield test_client
+        yield test_client
     finally:
+        test_client.close()
         app.dependency_overrides.pop(get_settings, None)
 
 
@@ -89,13 +90,14 @@ def test_login_marks_cookie_secure_in_production(password_hash: str) -> None:
         auth_cookie_secure=None,
     )
     app.dependency_overrides[get_settings] = lambda: production
+    test_client = TestClient(app)
     try:
-        with TestClient(app) as client:
-            response = client.post(
-                "/api/auth/login",
-                json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
-            )
+        response = test_client.post(
+            "/api/auth/login",
+            json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
+        )
     finally:
+        test_client.close()
         app.dependency_overrides.pop(get_settings, None)
 
     assert response.status_code == 200
