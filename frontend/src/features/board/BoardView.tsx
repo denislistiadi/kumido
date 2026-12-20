@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { KanbanBoard } from "@/features/board/KanbanBoard";
 import { useBoardData } from "@/features/board/useBoardData";
+import { CardDrawer } from "@/features/drawer/CardDrawer";
 import { errorMessage } from "@/lib/apiClient";
 import { ErrorPane, LoadingPane } from "@/app/StatusPane";
 
@@ -10,9 +11,15 @@ interface BoardViewProps {
   projectId: string;
   selectedCardId: string | null;
   onSelectCard: (cardId: string) => void;
+  onCloseCard: () => void;
 }
 
-export function BoardView({ projectId, selectedCardId, onSelectCard }: BoardViewProps) {
+export function BoardView({
+  projectId,
+  selectedCardId,
+  onSelectCard,
+  onCloseCard,
+}: BoardViewProps) {
   const { workflowQuery, cardsQuery, moveMutation } = useBoardData(projectId);
   const [moveError, setMoveError] = useState<string | null>(null);
 
@@ -70,6 +77,15 @@ export function BoardView({ projectId, selectedCardId, onSelectCard }: BoardView
           onMoveCard={handleMoveCard}
         />
       </div>
+
+      {selectedCardId !== null ? (
+        <CardDrawer
+          key={selectedCardId}
+          cardId={selectedCardId}
+          workflow={workflow}
+          onClose={onCloseCard}
+        />
+      ) : null}
     </div>
   );
 }

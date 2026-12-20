@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CreateProjectModal } from "@/app/CreateProjectModal";
 import { ErrorPane, LoadingPane } from "@/app/StatusPane";
@@ -50,6 +50,10 @@ export function BoardShell() {
     setCardParam(null);
     setCreateProjectOpen(false);
   }
+
+  const handleCloseCard = useCallback(() => {
+    setCardParam(null);
+  }, [setCardParam]);
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-canvas">
@@ -108,6 +112,7 @@ export function BoardShell() {
               projectId={activeProject.id}
               selectedCardId={cardParam}
               onSelectCard={(cardId) => setCardParam(cardId)}
+              onCloseCard={handleCloseCard}
             />
           </div>
         ) : null}

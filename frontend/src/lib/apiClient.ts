@@ -74,12 +74,13 @@ export const api = {
     return data as T;
   },
 
-  async post<T>(path: string, body: unknown): Promise<T> {
-    const response = await send(path, {
-      method: "POST",
-      headers: jsonHeaders,
-      body: JSON.stringify(body),
-    });
+  async post<T>(path: string, body?: unknown): Promise<T> {
+    const init: RequestInit = { method: "POST" };
+    if (body !== undefined) {
+      init.headers = jsonHeaders;
+      init.body = JSON.stringify(body);
+    }
+    const response = await send(path, init);
     await ensureOk(response);
     const data: unknown = await response.json();
     return data as T;

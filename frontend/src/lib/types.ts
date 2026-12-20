@@ -96,3 +96,61 @@ export interface CreateCardPayload {
 export interface MoveCardPayload {
   column_id: string;
 }
+
+export type HandoffVerdict = "PASS" | "FAIL" | "NEEDS_HUMAN";
+
+export interface HandoffFinding {
+  file: string;
+  line: number;
+  severity: string;
+  message: string;
+}
+
+export interface HandoffPayload {
+  role: string;
+  verdict: HandoffVerdict;
+  summary: string;
+  changed_files: string[];
+  commands_run: string[];
+  findings: HandoffFinding[];
+  artifacts: string[];
+}
+
+export interface HandoffReport {
+  id: string;
+  run_id: string;
+  card_id: string;
+  role_id: string;
+  verdict: HandoffVerdict;
+  payload: HandoffPayload;
+  created_at: string | null;
+}
+
+export interface AgentRun {
+  id: string;
+  card_id: string;
+  role_id: string;
+  model_used: string;
+  prompt_snapshot: string;
+  status: AgentRunStatus;
+  log_text: string;
+  exit_code: number | null;
+  commit_sha: string | null;
+  diff_text: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string | null;
+}
+
+export interface CardDetail extends CardSummary {
+  runs: AgentRun[];
+  handoffs: HandoffReport[];
+}
+
+export interface CardDiff {
+  card_id: string;
+  run_id: string | null;
+  role_id: string | null;
+  commit_sha: string | null;
+  diff_text: string;
+}

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { cx } from "@/lib/cx";
 
-type BadgeTone = "running" | "blocked" | "ready" | "neutral";
+type BadgeTone = "running" | "blocked" | "ready" | "review" | "neutral";
 
 interface BadgeProps {
   tone: BadgeTone;
@@ -13,6 +13,7 @@ const tones: Record<BadgeTone, string> = {
   running: "bg-status-running-bg text-status-running-fg",
   blocked: "bg-status-fail-bg text-status-fail-fg",
   ready: "bg-status-pass-bg text-status-pass-fg",
+  review: "bg-status-running-bg text-status-running-fg",
   neutral: "bg-status-idle-bg text-status-idle-fg",
 };
 

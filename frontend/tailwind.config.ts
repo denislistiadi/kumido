@@ -47,6 +47,16 @@ const config = {
           text: "var(--term-text)",
           muted: "var(--term-muted)",
         },
+        diff: {
+          add: {
+            bg: "var(--diff-add-bg)",
+            fg: "var(--diff-add-fg)",
+          },
+          del: {
+            bg: "var(--diff-del-bg)",
+            fg: "var(--diff-del-fg)",
+          },
+        },
       },
       fontFamily: {
         sans: ['"Plus Jakarta Sans Variable"', "system-ui", "sans-serif"],
@@ -54,6 +64,7 @@ const config = {
       },
       boxShadow: {
         quiet: "0 1px 2px rgba(26, 25, 22, 0.06)",
+        drawer: "-8px 0 24px rgba(26, 25, 22, 0.10)",
       },
       keyframes: {
         "pulse-soft": {
