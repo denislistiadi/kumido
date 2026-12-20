@@ -1,4 +1,5 @@
-import { Badge } from "@/components/ui/Badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Badge } from "@/components/ui/badge";
 import { formatTimestamp } from "@/lib/formatters";
 import type { CardDetail, Workflow, WorkflowColumn } from "@/lib/types";
 
@@ -10,8 +11,8 @@ interface BriefTabProps {
 
 export function BriefTab({ card, column, workflow }: BriefTabProps) {
   return (
-    <div className="scroll-slim h-full overflow-y-auto px-5 py-4">
-      <div className="space-y-5">
+    <ScrollArea className="h-full">
+      <div className="space-y-5 px-5 py-4">
         <section>
           <h3 className="text-[13px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
             Brief
@@ -43,7 +44,7 @@ export function BriefTab({ card, column, workflow }: BriefTabProps) {
           <h3 className="text-[13px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
             Metadata
           </h3>
-          <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-hairline bg-canvas px-4 py-3">
+          <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-border bg-background px-4 py-3">
             <div>
               <dt className="text-[11px] font-medium uppercase tracking-[0.04em] text-ink-muted">
                 Column
@@ -82,13 +83,13 @@ export function BriefTab({ card, column, workflow }: BriefTabProps) {
                   Status
                 </dt>
                 <dd className="mt-1">
-                  <Badge tone="blocked">BLOCKED</Badge>
+                  <Badge variant="blocked">BLOCKED</Badge>
                 </dd>
               </div>
             ) : null}
           </dl>
         </section>
       </div>
-    </div>
+    </ScrollArea>
   );
 }

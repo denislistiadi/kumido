@@ -1,13 +1,21 @@
 import { X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useState } from "react";
+import { toast } from "sonner";
 
 import { LoadingPane } from "@/app/StatusPane";
-import { Alert } from "@/components/ui/Alert";
-import { Button } from "@/components/ui/Button";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BriefTab } from "@/features/drawer/BriefTab";
 import { DiffTab } from "@/features/drawer/DiffTab";
 import { DrawerHeader } from "@/features/drawer/DrawerHeader";
-import { DrawerTabs, type DrawerTabId } from "@/features/drawer/DrawerTabs";
 import { HandoffTab } from "@/features/drawer/HandoffTab";
 import { LiveLogTab } from "@/features/drawer/LiveLogTab";
 import {
@@ -24,18 +32,33 @@ interface CardDrawerProps {
   onClose: () => void;
 }
 
+type DrawerTabId = "brief" | "live-log" | "diff" | "handoff";
+
+const drawerTabs: ReadonlyArray<{ id: DrawerTabId; label: string }> = [
+  { id: "brief", label: "Brief" },
+  { id: "live-log", label: "Live Log" },
+  { id: "diff", label: "Git Diff" },
+  { id: "handoff", label: "Handoff" },
+];
+
+function isDrawerTabId(value: string): value is DrawerTabId {
+  return drawerTabs.some((tab) => tab.id === value);
+}
+
 function PendingHeader({ label, onClose }: { label: string; onClose: () => void }) {
   return (
-    <header className="flex shrink-0 items-center justify-between border-b border-hairline bg-surface px-5 py-4">
-      <span className="text-[13px] font-medium text-ink-secondary">{label}</span>
-      <button
+    <header className="flex shrink-0 items-center justify-between bg-card px-5 pb-3 pt-4">
+      <SheetTitle className="text-[13px] font-medium text-ink-secondary">{label}</SheetTitle>
+      <Button
         type="button"
+        variant="ghost"
+        size="icon-sm"
         onClick={onClose}
         aria-label="Close card drawer"
-        className="-mr-1 rounded p-1 text-ink-muted transition-colors duration-150 ease-out hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="-mr-1"
       >
         <X size={16} strokeWidth={1.75} aria-hidden="true" />
-      </button>
+      </Button>
     </header>
   );
 }
@@ -67,22 +90,11 @@ function isApprovalColumn(column: WorkflowColumn | null, workflow: Workflow): bo
 }
 
 export function CardDrawer({ cardId, workflow, onClose }: CardDrawerProps) {
-  const titleId = useId();
   const detailQuery = useCardDetail(cardId);
   const cancelRun = useCancelRun(cardId);
   const approveCard = useApproveCard(cardId);
   const [activeTab, setActiveTab] = useState<DrawerTabId>("brief");
   const [actionError, setActionError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
 
   const card = detailQuery.data;
   const column =
@@ -102,38 +114,44 @@ export function CardDrawer({ cardId, workflow, onClose }: CardDrawerProps) {
     }
     setActionError(null);
     cancelRun.mutate(activeRun.id, {
-      onError: (error) => setActionError(errorMessage(error)),
+      onSuccess: () => toast.success("Run stop requested"),
+      onError: (error) => {
+        const message = errorMessage(error);
+        setActionError(message);
+        toast.error(message);
+      },
     });
   }
 
   function handleApprove() {
     setActionError(null);
     approveCard.mutate(undefined, {
-      onError: (error) => setActionError(errorMessage(error)),
+      onSuccess: () => toast.success("Card approved and merged"),
+      onError: (error) => {
+        const message = errorMessage(error);
+        setActionError(message);
+        toast.error(message);
+      },
     });
   }
 
   return (
-    <>
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label="Close card drawer"
-        onClick={onClose}
-        className="fixed inset-0 z-40 cursor-default bg-[rgba(26,25,22,0.30)]"
-      />
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <SheetContent side="right" className="gap-0 p-0 sm:max-w-[740px]">
+        <SheetDescription className="sr-only">
+          Card brief, live run log, git diff, and handoff history.
+        </SheetDescription>
 
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={card !== undefined ? titleId : undefined}
-        aria-label={card === undefined ? "Card details" : undefined}
-        className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-hairline bg-surface shadow-drawer sm:w-[min(720px,calc(100vw-32px))] lg:w-[760px]"
-      >
         {card !== undefined ? (
           <>
             <DrawerHeader
-              titleId={titleId}
               card={card}
               column={column}
               activeRun={activeRun}
@@ -144,6 +162,7 @@ export function CardDrawer({ cardId, workflow, onClose }: CardDrawerProps) {
               onApprove={handleApprove}
               onClose={onClose}
             />
+            <Separator />
 
             {actionError !== null ? (
               <div className="shrink-0 px-5 pt-3">
@@ -151,57 +170,46 @@ export function CardDrawer({ cardId, workflow, onClose }: CardDrawerProps) {
               </div>
             ) : null}
 
-            <DrawerTabs activeTab={activeTab} onChange={setActiveTab} />
+            <Tabs
+              value={activeTab}
+              onValueChange={(value) => {
+                if (isDrawerTabId(value)) {
+                  setActiveTab(value);
+                }
+              }}
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              <TabsList
+                aria-label="Card sections"
+                className="w-full shrink-0 justify-start border-b border-border px-5"
+              >
+                {drawerTabs.map((tab) => (
+                  <TabsTrigger key={tab.id} value={tab.id}>
+                    {tab.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
 
-            <div className="min-h-0 flex-1 overflow-hidden">
-              {activeTab === "brief" ? (
-                <div
-                  role="tabpanel"
-                  id="drawer-panel-brief"
-                  aria-labelledby="drawer-tab-brief"
-                  className="h-full"
-                >
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <TabsContent value="brief" className="h-full">
                   <BriefTab card={card} column={column} workflow={workflow} />
-                </div>
-              ) : null}
-
-              {activeTab === "live-log" ? (
-                <div
-                  role="tabpanel"
-                  id="drawer-panel-live-log"
-                  aria-labelledby="drawer-tab-live-log"
-                  className="h-full"
-                >
+                </TabsContent>
+                <TabsContent value="live-log" className="h-full">
                   <LiveLogTab cardId={cardId} runs={card.runs} />
-                </div>
-              ) : null}
-
-              {activeTab === "diff" ? (
-                <div
-                  role="tabpanel"
-                  id="drawer-panel-diff"
-                  aria-labelledby="drawer-tab-diff"
-                  className="h-full"
-                >
+                </TabsContent>
+                <TabsContent value="diff" className="h-full">
                   <DiffTab cardId={cardId} active={activeRun !== null} />
-                </div>
-              ) : null}
-
-              {activeTab === "handoff" ? (
-                <div
-                  role="tabpanel"
-                  id="drawer-panel-handoff"
-                  aria-labelledby="drawer-tab-handoff"
-                  className="h-full"
-                >
+                </TabsContent>
+                <TabsContent value="handoff" className="h-full">
                   <HandoffTab handoffs={card.handoffs} />
-                </div>
-              ) : null}
-            </div>
+                </TabsContent>
+              </div>
+            </Tabs>
           </>
         ) : detailQuery.isError ? (
           <>
             <PendingHeader label="Card detail" onClose={onClose} />
+            <Separator />
             <div className="space-y-3 px-5 py-4">
               <Alert>{errorMessage(detailQuery.error)}</Alert>
               <Button
@@ -218,12 +226,13 @@ export function CardDrawer({ cardId, workflow, onClose }: CardDrawerProps) {
         ) : (
           <>
             <PendingHeader label="Loading card" onClose={onClose} />
+            <Separator />
             <div className="min-h-0 flex-1">
               <LoadingPane label="Loading card detail" />
             </div>
           </>
         )}
-      </aside>
-    </>
+      </SheetContent>
+    </Sheet>
   );
 }

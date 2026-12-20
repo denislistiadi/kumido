@@ -1,9 +1,9 @@
 import type { DragEvent } from "react";
 
-import { Badge } from "@/components/ui/Badge";
+import { Badge } from "@/components/ui/badge";
 import { activeRole, deriveCardStatus, type CardStatus } from "@/features/board/cardStatus";
 import { MoveMenu } from "@/features/board/MoveMenu";
-import { cx } from "@/lib/cx";
+import { cn } from "@/lib/utils";
 import type { CardSummary, WorkflowColumn } from "@/lib/types";
 
 interface CardTileProps {
@@ -19,7 +19,7 @@ interface CardTileProps {
   onDragEnd: () => void;
 }
 
-const statusTones: Record<CardStatus, "running" | "blocked" | "ready"> = {
+const statusVariants: Record<CardStatus, "running" | "blocked" | "ready"> = {
   RUNNING: "running",
   BLOCKED: "blocked",
   READY: "ready",
@@ -46,9 +46,9 @@ export function CardTile({
       draggable={!moving}
       onDragStart={(event) => onDragStart(event, card.id)}
       onDragEnd={onDragEnd}
-      className={cx(
-        "group rounded-lg border bg-surface transition-colors duration-150 ease-out",
-        selected ? "border-accent" : "border-hairline hover:border-strong",
+      className={cn(
+        "group rounded-lg border bg-card transition-colors duration-150 ease-out",
+        selected ? "border-primary" : "border-border hover:border-strong",
         dragging ? "opacity-60 shadow-quiet" : null,
         moving ? "opacity-70" : null,
       )}
@@ -57,13 +57,13 @@ export function CardTile({
         type="button"
         aria-current={selected ? "true" : undefined}
         onClick={() => onSelect(card.id)}
-        className="block w-full rounded-t-lg px-3 pb-1.5 pt-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="block w-full rounded-t-lg px-3 pb-1.5 pt-2.5 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
         <span className="flex items-center justify-between gap-2">
           <span className="font-mono text-xs font-medium tabular-nums text-ink-secondary">
             {card.code}
           </span>
-          {status ? <Badge tone={statusTones[status]}>{status}</Badge> : null}
+          {status ? <Badge variant={statusVariants[status]}>{status}</Badge> : null}
         </span>
         <span className="mt-1.5 line-clamp-2 block text-sm font-medium leading-snug text-ink">
           {card.title}

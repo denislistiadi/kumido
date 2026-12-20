@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { toast } from "sonner";
 
-import { Alert } from "@/components/ui/Alert";
+import { Alert } from "@/components/ui/alert";
 import { KanbanBoard } from "@/features/board/KanbanBoard";
 import { useBoardData } from "@/features/board/useBoardData";
 import { CardDrawer } from "@/features/drawer/CardDrawer";
@@ -54,7 +55,13 @@ export function BoardView({
     setMoveError(null);
     moveMutation.mutate(
       { cardId, columnId },
-      { onError: (error) => setMoveError(errorMessage(error)) },
+      {
+        onError: (error) => {
+          const message = errorMessage(error);
+          setMoveError(message);
+          toast.error(message);
+        },
+      },
     );
   }
 

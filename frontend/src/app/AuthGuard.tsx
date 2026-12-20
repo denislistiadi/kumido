@@ -1,8 +1,8 @@
 import { Loader2 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Alert } from "@/components/ui/Alert";
-import { Button } from "@/components/ui/Button";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { LoginView } from "@/features/auth/LoginView";
 import { useAuth } from "@/features/auth/useAuth";
 import { errorMessage } from "@/lib/apiClient";

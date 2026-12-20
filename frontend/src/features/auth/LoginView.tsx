@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 
-import { Alert } from "@/components/ui/Alert";
-import { Button } from "@/components/ui/Button";
-import { Field } from "@/components/ui/Field";
-import { Input } from "@/components/ui/Input";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { errorMessage } from "@/lib/apiClient";
 import { useLogin } from "@/features/auth/useAuth";
 
@@ -27,48 +28,53 @@ export function LoginView() {
   return (
     <main className="flex min-h-full items-center justify-center bg-canvas px-4 py-10">
       <div className="w-full max-w-[360px]">
-        <div className="mb-5">
+        <div className="mb-4 flex items-baseline gap-2">
           <p className="text-[15px] font-semibold tracking-[-0.015em] text-ink">Kumido</p>
-          <p className="mt-1 text-xs text-ink-muted">Operations board sign-in</p>
+          <span className="text-xs text-ink-muted">Operations board</span>
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-4 rounded-lg border border-hairline bg-surface p-5"
-        >
-          <h1 className="text-lg font-semibold tracking-[-0.015em] text-ink">Sign in</h1>
+        <Card>
+          <CardHeader className="pb-4">
+            <CardTitle>Sign in</CardTitle>
+            <CardDescription>Authenticate with the admin account for this instance.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {error ? <Alert>{error}</Alert> : null}
 
-          {error ? <Alert>{error}</Alert> : null}
+              <div className="space-y-1.5">
+                <Label htmlFor="login-email">Email</Label>
+                <Input
+                  id="login-email"
+                  name="email"
+                  type="email"
+                  autoComplete="username"
+                  autoFocus
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+              </div>
 
-          <Field label="Email" htmlFor="login-email">
-            <Input
-              id="login-email"
-              name="email"
-              type="email"
-              autoComplete="username"
-              autoFocus
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </Field>
+              <div className="space-y-1.5">
+                <Label htmlFor="login-password">Password</Label>
+                <Input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </div>
 
-          <Field label="Password" htmlFor="login-password">
-            <Input
-              id="login-password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </Field>
-
-          <Button type="submit" className="w-full" disabled={!canSubmit}>
-            {login.isPending ? "Signing in" : "Sign in"}
-          </Button>
-        </form>
+              <Button type="submit" className="w-full" disabled={!canSubmit}>
+                {login.isPending ? "Signing in" : "Sign in"}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
       </div>
     </main>
   );

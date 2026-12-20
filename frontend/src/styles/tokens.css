@@ -38,4 +38,27 @@
   --diff-add-fg: #7ed4a8;
   --diff-del-bg: #361d19;
   --diff-del-fg: #f29b8e;
+
+  /* shadcn/ui theme tokens — dipetakan langsung ke palet Washi, Sumi & Tokiwa */
+  --background: var(--bg-canvas);
+  --foreground: var(--ink-primary);
+  --card: var(--bg-surface);
+  --card-foreground: var(--ink-primary);
+  --popover: var(--bg-surface);
+  --popover-foreground: var(--ink-primary);
+  --primary: var(--accent-primary);
+  --primary-foreground: var(--accent-ink);
+  --secondary: var(--bg-column);
+  --secondary-foreground: var(--ink-primary);
+  --muted: var(--bg-column);
+  --muted-foreground: var(--ink-secondary);
+  --accent: var(--accent-tint);
+  --accent-foreground: var(--accent-primary);
+  --destructive: var(--status-fail-fg);
+  --destructive-foreground: var(--accent-ink);
+  --border: var(--border-hairline);
+  --input: var(--border-hairline);
+  --ring: var(--accent-primary);
+  --radius: 0.5rem;
+  --overlay: rgba(26, 25, 22, 0.32);
 }

@@ -1,6 +1,16 @@
 import { LogOut, Plus } from "lucide-react";
 
-import { Button } from "@/components/ui/Button";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectLabel,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
 import type { Project } from "@/lib/types";
 
 interface TopBarProps {
@@ -23,31 +33,36 @@ export function TopBar({
   onLogout,
 }: TopBarProps) {
   return (
-    <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-hairline bg-surface px-4">
+    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-4">
       <span className="text-[15px] font-semibold tracking-[-0.015em] text-ink">Kumido</span>
-      <span className="h-4 w-px bg-hairline" aria-hidden="true" />
+      <Separator orientation="vertical" className="h-4" />
 
-      <select
-        aria-label="Project"
-        value={activeProjectId ?? ""}
-        onChange={(event) => {
-          const value = event.target.value;
+      <Select
+        value={activeProjectId ?? undefined}
+        onValueChange={(value) => {
           if (value === "__new__") {
             onNewProject();
-          } else if (value.length > 0) {
-            onProjectChange(value);
+            return;
           }
+          onProjectChange(value);
         }}
-        className="h-8 w-52 rounded-md border border-hairline bg-surface px-2 text-[13px] text-ink transition-colors duration-150 ease-out focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
-        {projects.length === 0 ? <option value="">No projects</option> : null}
-        {projects.map((project) => (
-          <option key={project.id} value={project.id}>
-            {project.name}
-          </option>
-        ))}
-        <option value="__new__">New project…</option>
-      </select>
+        <SelectTrigger aria-label="Project" className="h-8 w-56 text-[13px]">
+          <SelectValue placeholder="No projects" />
+        </SelectTrigger>
+        <SelectContent className="w-56">
+          {projects.length > 0 ? <SelectLabel>Projects</SelectLabel> : null}
+          {projects.map((project) => (
+            <SelectItem key={project.id} value={project.id}>
+              {project.name}
+            </SelectItem>
+          ))}
+          {projects.length > 0 ? <SelectSeparator /> : null}
+          <SelectItem value="__new__" className="text-ink-secondary">
+            New project…
+          </SelectItem>
+        </SelectContent>
+      </Select>
 
       <div className="ml-auto flex items-center gap-2">
         <Button size="sm" onClick={onNewCard} disabled={activeProjectId === null}>

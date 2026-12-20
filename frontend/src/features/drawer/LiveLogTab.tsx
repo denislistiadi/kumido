@@ -2,6 +2,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState, type UIEvent } from "react";
 
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { isTerminalRunStatus, subscribeToRunStream } from "@/lib/sseClient";
 import type { AgentRun } from "@/lib/types";
 
@@ -148,21 +156,28 @@ export function LiveLogTab({ cardId, runs }: LiveLogTabProps) {
         </div>
 
         {runs.length > 1 ? (
-          <select
-            aria-label="Select run"
-            value={selectedRunId ?? ""}
-            onChange={(event) => setPinnedRunId(event.target.value)}
-            className="h-7 max-w-[240px] rounded border border-term-border bg-term px-2 font-mono text-xs tabular-nums text-term-text transition-colors duration-150 ease-out focus:border-term-muted focus:outline-none"
-          >
-            {runs
-              .map((run, index) => ({ run, index }))
-              .reverse()
-              .map(({ run, index }) => (
-                <option key={run.id} value={run.id}>
-                  #{index + 1} {run.role_id} {run.status}
-                </option>
-              ))}
-          </select>
+          <Select value={selectedRunId ?? undefined} onValueChange={setPinnedRunId}>
+            <SelectTrigger
+              aria-label="Select run"
+              className="h-7 w-[220px] rounded border-term-border bg-term px-2 font-mono text-xs tabular-nums text-term-text focus-visible:border-term-muted focus-visible:ring-0 [&>span]:truncate [&>svg]:text-term-muted"
+            >
+              <SelectValue placeholder="Select run" />
+            </SelectTrigger>
+            <SelectContent className="w-[260px] border-term-border bg-term-surface font-mono text-xs tabular-nums text-term-text">
+              {runs
+                .map((run, index) => ({ run, index }))
+                .reverse()
+                .map(({ run, index }) => (
+                  <SelectItem
+                    key={run.id}
+                    value={run.id}
+                    className="focus:bg-[var(--term-border)] focus:text-term-text"
+                  >
+                    #{index + 1} {run.role_id} {run.status}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
         ) : null}
       </div>
 
@@ -214,14 +229,16 @@ export function LiveLogTab({ cardId, runs }: LiveLogTabProps) {
         </div>
 
         {showJump ? (
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={jumpToLatest}
-            className="absolute bottom-3 right-4 z-10 inline-flex h-7 items-center gap-1.5 rounded-md border border-term-border bg-term-surface px-2.5 text-xs font-medium text-term-text shadow-quiet transition-colors duration-150 ease-out hover:border-term-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-term-muted"
+            className="absolute bottom-3 right-4 z-10 h-7 gap-1.5 border-term-border bg-term-surface px-2.5 text-xs text-term-text shadow-quiet hover:border-term-muted hover:bg-term-surface focus-visible:ring-term-muted focus-visible:ring-offset-term"
           >
             <ArrowDown size={13} strokeWidth={1.75} aria-hidden="true" />
             Jump to latest
-          </button>
+          </Button>
         ) : null}
       </div>
     </div>
