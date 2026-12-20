@@ -1,0 +1,81 @@
+"""Validate the checked-in YAML configuration files."""
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+CONFIGS_DIR = Path(__file__).resolve().parents[2] / "configs"
+
+
+def _load_yaml(relative_path: str) -> dict[str, Any]:
+    data = yaml.safe_load((CONFIGS_DIR / relative_path).read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def test_agent_registry_defines_coder_and_qa() -> None:
+    roles = _load_yaml("agents.yaml")["roles"]
+
+    for role_id in ("coder", "qa"):
+        role = roles[role_id]
+        assert isinstance(role["model"], str)
+        assert role["model"]
+        assert isinstance(role["timeout_seconds"], int)
+        assert role["timeout_seconds"] > 0
+        assert isinstance(role["instructions"], str)
+        assert role["instructions"].strip()
+
+
+def test_agent_registry_documents_future_roles_as_comments() -> None:
+    raw = (CONFIGS_DIR / "agents.yaml").read_text(encoding="utf-8")
+    roles = _load_yaml("agents.yaml")["roles"]
+
+    assert "product_researcher:" in raw
+    assert "marketing:" in raw
+    assert "product_researcher" not in roles
+    assert "marketing" not in roles
+
+
+def test_workflow_matches_default_engineering_rules() -> None:
+    workflow = _load_yaml("workflows/engineering.yaml")
+    columns = workflow["columns"]
+
+    assert workflow["name"] == "engineering"
+    assert workflow["max_retries"] == 2
+
+    assert columns["backlog"]["mode"] == "manual"
+    assert "coding" in columns["backlog"]["transitions"]["manual"]
+
+    coding = columns["coding"]
+    assert coding["mode"] == "agent"
+    assert coding["agent"] == "coder"
+    assert coding["transitions"]["on_pass"] == "qa_review"
+    assert coding["transitions"]["on_error"] == "blocked"
+
+    qa_review = columns["qa_review"]
+    assert qa_review["mode"] == "agent"
+    assert qa_review["agent"] == "qa"
+    assert qa_review["transitions"]["on_pass"] == "ready_to_approve"
+    assert qa_review["transitions"]["on_fail"] == "coding"
+    assert qa_review["transitions"]["on_retries_exhausted"] == "blocked"
+    assert qa_review["transitions"]["on_error"] == "blocked"
+
+    assert "done" in columns["ready_to_approve"]["transitions"]["manual"]
+    assert columns["done"]["terminal"] is True
+
+
+def test_workflow_references_defined_agents_and_columns() -> None:
+    roles = _load_yaml("agents.yaml")["roles"]
+    columns = _load_yaml("workflows/engineering.yaml")["columns"]
+
+    for column_id, column in columns.items():
+        if column["mode"] == "agent":
+            assert column["agent"] in roles
+
+        for transition, target in column.get("transitions", {}).items():
+            targets = target if transition == "manual" else [target]
+            for target_column in targets:
+                assert target_column in columns, (
+                    f"{column_id}.{transition} points to unknown column {target_column}"
+                )

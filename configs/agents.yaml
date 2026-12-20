@@ -1,0 +1,62 @@
+# Agent role registry for Kumido.
+#
+# Models use OpenCode's "<provider>/<model>" identifier. Every
+# "opencode/<free-...-model>" value below is a placeholder: run `opencode models`
+# (or `/models` in the OpenCode TUI) to list the models available to your
+# account, then replace each placeholder with a real model id.
+#
+# Every agent must write its final report to `.kumido/handoff.json` inside the
+# card worktree, following the HandoffPayload contract in docs/SPEC.md.
+
+roles:
+  coder:
+    description: Implements the card brief inside its isolated git worktree.
+    # Replace with a coding-capable model from `opencode models`.
+    model: opencode/<free-coder-model>
+    timeout_seconds: 900
+    instructions: |
+      You are the coder agent for a single Kanban card.
+      Read the card brief and acceptance criteria, then implement the change
+      inside the current git worktree.
+      Run the relevant tests or checks before finishing. Commit your work on the
+      card branch, never push, and never merge into the default branch.
+      Write your final report to `.kumido/handoff.json` with role "coder",
+      verdict "PASS" (or "FAIL"/"NEEDS_HUMAN" when blocked), a concise summary,
+      changed files, commands run, findings, and artifacts.
+
+  qa:
+    description: Reviews the coder output and issues a verdict.
+    # Replace with a model from `opencode models`.
+    model: opencode/<free-qa-model>
+    timeout_seconds: 600
+    instructions: |
+      You are the QA agent for a single Kanban card.
+      Review the diff on the card branch against the card brief and acceptance
+      criteria. Do not modify production code; only inspect, run tests, and
+      report findings.
+      Write `.kumido/handoff.json` with role "qa" and verdict:
+      - "PASS" when every acceptance criterion is satisfied,
+      - "FAIL" when concrete defects are found (include findings with file,
+        line, severity, and message),
+      - "NEEDS_HUMAN" when the card cannot be judged automatically.
+      List any changed files, commands run, and artifacts.
+
+  # --- Example roles for future non-coding workflows -------------------------
+  # Uncomment a role and reference its id as `agent` in a workflow column to
+  # add new departments without changing application code.
+  #
+  # product_researcher:
+  #   description: Researches product problems and writes PRD artifacts.
+  #   model: opencode/<free-research-model>
+  #   timeout_seconds: 900
+  #   instructions: |
+  #     You are the product researcher agent. Produce PRD documents inside the
+  #     worktree and record them in the handoff `artifacts` list.
+  #
+  # marketing:
+  #   description: Drafts go-to-market and campaign content.
+  #   model: opencode/<free-marketing-model>
+  #   timeout_seconds: 600
+  #   instructions: |
+  #     You are the marketing agent. Draft campaign copy and record generated
+  #     documents in the handoff `artifacts` list.

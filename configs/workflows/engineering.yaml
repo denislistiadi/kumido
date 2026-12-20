@@ -1,0 +1,63 @@
+# Default software engineering workflow for Kumido.
+#
+# Columns with `mode: manual` only change through explicit human actions.
+# Columns with `mode: agent` trigger the configured agent role and follow the
+# column's transitions.
+#
+# Agent transitions:
+#   on_pass              handoff verdict PASS
+#   on_fail              handoff verdict FAIL
+#   on_needs_human       handoff verdict NEEDS_HUMAN
+#   on_error             technical failure (timeout, crash, invalid handoff)
+#   on_retries_exhausted target when a retried FAIL reaches max_retries
+#
+# Manual transitions:
+#   manual               columns a user may move the card to directly
+
+name: engineering
+description: Default coding workflow with QA review and human approval.
+max_retries: 2
+
+columns:
+  backlog:
+    label: Backlog
+    mode: manual
+    initial: true
+    transitions:
+      manual: [coding]
+
+  coding:
+    label: Coding
+    mode: agent
+    agent: coder
+    transitions:
+      on_pass: qa_review
+      on_fail: blocked
+      on_needs_human: blocked
+      on_error: blocked
+
+  qa_review:
+    label: QA Review
+    mode: agent
+    agent: qa
+    transitions:
+      on_pass: ready_to_approve
+      on_fail: coding
+      on_retries_exhausted: blocked
+      on_needs_human: blocked
+      on_error: blocked
+
+  ready_to_approve:
+    label: Ready to Approve
+    mode: manual
+    transitions:
+      manual: [done]
+
+  blocked:
+    label: Blocked
+    mode: manual
+
+  done:
+    label: Done
+    mode: manual
+    terminal: true
