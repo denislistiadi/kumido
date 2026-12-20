@@ -69,9 +69,10 @@ Aturan eksekusi: Kerjakan secara berurutan per Milestone. Jangan centang `[x]` s
   Implementasikan ARQ worker (`execute_agent_run`), `asyncio.Semaphore`, Redis Pub/Sub log publisher (`kumido:logs:{run_id}`) + listener cancel (`kumido:control:{run_id}`), penyimpanan periodik log ke DB, auto-handoff ke kolom berikutnya, dan pemulihan job `RUNNING` saat startup.
   *DoD:* Worker berhasil memproses job end-to-end dan memublikasikan log ke Redis.
   *Catatan:* `ArqJobQueue`, `AgentPromptBuilder`, dan worker ARQ `execute_agent_run`/`cleanup_card_worktree` dengan semaphore `MAX_CONCURRENCY`, Pub/Sub log/cancel, flush log periodik, penyimpanan `commit_sha`/`diff_text`/handoff, auto-handoff config-driven dengan loop breaker, serta orphan recovery `worker_restarted`; migrasi `002_add_run_diff_text` dan perbaikan fetch mirror agar branch kartu tidak ter-prune saat retry; integration test dengan mock runner, Redis, dan repo git lokal lulus.
-- [ ] **M4-T3: FastAPI REST & Live SSE Endpoints**
+- [x] **M4-T3: FastAPI REST & Live SSE Endpoints**
   Ekspos endpoint `/api/projects`, `/api/cards`, `/api/cards/{id}/move`, `/api/cards/{id}/diff`, `/api/runs/{id}/stream` (SSE), `/api/runs/{id}/cancel`, dan `/api/cards/{id}/approve`.
   *DoD:* Endpoint terdaftar rapi di OpenAPI (`/docs`) dan SSE mengalirkan log secara real-time.
+  *Catatan:* Router tipis `projects`, `cards`, dan `runs` di atas repository serta use case dengan lifespan yang mengelola engine/sessionmaker SQLAlchemy, pool Redis/ARQ, dan `YAMLConfigLoader`; seluruh endpoint bisnis dilindungi `require_admin`, error domain dipetakan terpusat (`404`/`409`/`422`) dengan logging `structlog`, DTO Pydantic untuk workflow dinamis/card detail/diff, SSE replay log PostgreSQL + Pub/Sub `kumido:logs:{run_id}` + heartbeat + penutupan via status terminal/sentinel `LOG_STREAM_EOF`, serta integration test auth `401`, lifecycle REST, replay/live SSE, OpenAPI, dan EOF worker.
 
 ---
 
