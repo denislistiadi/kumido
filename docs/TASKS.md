@@ -41,9 +41,10 @@ Aturan eksekusi: Kerjakan secara berurutan per Milestone. Jangan centang `[x]` s
   Implementasikan repository PostgreSQL untuk `Project`, `Card` (dengan generasi kode atomik `KMD-<seq>` via `SELECT ... FOR UPDATE`), `AgentRun`, `HandoffReport`, dan `AuditEvent` mengikuti domain ports.
   *DoD:* Integration test CRUD, keunikan kode `KMD-*` saat konkuren, dan query riwayat run berjalan lulus.
   *Catatan:* 5 repository PostgreSQL konkret sesuai Protocol di `src/domain/ports/repositories.py` tanpa base repository generik, mapping ORM <-> domain di `src/infrastructure/db/mappers.py`, alokasi kode atomik via `SELECT ... FOR UPDATE` pada baris `projects`, serta integration test pada database terisolasi untuk CRUD, riwayat run/handoff/audit, default DB, dan keunikan kode konkuren via `asyncio.gather`.
-- [ ] **M2-T3: Single-Admin JWT Cookie Auth**
+- [x] **M2-T3: Single-Admin JWT Cookie Auth**
   Implementasikan autentikasi admin tunggal berbasis env (`ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `JWT_SECRET`) dengan `HttpOnly` cookie, endpoint `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, dan dependency guard.
   *DoD:* Request tanpa cookie ke endpoint terlindungi mengembalikan `401`.
+  *Catatan:* Auth admin tunggal berbasis env dengan verifikasi Argon2id (`argon2-cffi`) dan JWT HS256 (`PyJWT`), cookie `HttpOnly`/`SameSite=lax`/`Secure` adaptif production, endpoint `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, dependency `require_admin`, respons gagal generik `401 Invalid credentials`, dan `/health` tetap publik.
 
 ---
 
