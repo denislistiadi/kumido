@@ -77,12 +77,14 @@ Aturan eksekusi: Kerjakan secara berurutan per Milestone. Jangan centang `[x]` s
 ---
 
 ## Milestone 5: Minimal Kanban Web UI
-- [ ] **M5-T1: Frontend Scaffold & Auth View**
+- [x] **M5-T1: Frontend Scaffold & Auth View**
   Inisialisasi SPA Kumido di `frontend/` (Vite + TypeScript + Tailwind), halaman Login, dan pemilih Project.
   *DoD:* Build produksi `frontend/dist` bisa disajikan langsung oleh Caddy.
-- [ ] **M5-T2: Kanban Board & Card Creation**
+  *Catatan:* SPA React + TypeScript strict + Vite + Tailwind dengan token Washi/Sumi/Tokiwa serta font Plus Jakarta Sans + JetBrains Mono; auth guard `/api/auth/me`, LoginView (`/api/auth/login`), logout, project switcher + CreateProjectModal (`GET/POST /api/projects`), top bar 52px; Vite proxy `/api` + `/health` ke API lokal; `Dockerfile.proxy` multi-stage membangun `frontend/dist` dan Caddy menyajikan SPA fallback sambil mem-proxy `/api/*` dan `/health` ke `api:8000`.
+- [x] **M5-T2: Kanban Board & Card Creation**
   Render kolom secara dinamis dari konfigurasi workflow API, tampilkan badge kode `KMD-*`, form buat card baru, dan aksi pindah kolom (drag-and-drop atau quick action) dengan indikator status (`RUNNING`, `BLOCKED`, `READY`).
   *DoD:* Memindahkan card ke kolom `coding` memicu eksekusi worker di background.
+  *Catatan:* Board dinamis dari `GET /api/projects/{id}/workflow` dan `GET /api/cards?project_id=...` dengan polling ringan 3 detik saat ada run aktif atau kartu di kolom agent; kartu 3 baris (kode `KMD-*` + badge `RUNNING`/`BLOCKED`/`READY`, judul `line-clamp-2`, role/retry), CreateCardModal (`POST /api/cards`), drag-and-drop + quick move menu sesuai transisi manual (`POST /api/cards/{id}/move`) dengan rollback optimistik dan pesan error 409; klik kartu menyetel query `?card=<id>` sebagai hook untuk drawer.
 - [ ] **M5-T3: Wide Side Drawer (Brief, Live Log, Diff, Handoff)**
   Saat card diklik, buka side drawer dengan 4 tab: Brief & Criteria, Live Log (via `EventSource` SSE + tombol Stop), Git Diff Viewer, dan Riwayat Handoff + tombol Approve.
   *DoD:* Siklus penuh dari buat card `KMD-1` -> `@coder` -> `@qa` -> review diff -> Approve berjalan mulus di browser lokal.
