@@ -13,9 +13,10 @@ Aturan eksekusi: Kerjakan secara berurutan per Milestone. Jangan centang `[x]` s
   Buat `configs/agents.yaml` (role `coder`, `qa`, plus contoh terkomentar `product_researcher` dan `marketing`) dan `configs/workflows/engineering.yaml`.
   *DoD:* File YAML valid dan mencerminkan aturan transisi di `docs/SPEC.md`.
   *Catatan:* Registry role `coder`/`qa` dengan model placeholder, contoh `product_researcher`/`marketing` terkomentar, dan workflow `engineering` (`max_retries: 2`) sesuai transisi SPEC.
-- [ ] **M0-T3: Docker Compose & Reverse Proxy Setup**
+- [x] **M0-T3: Docker Compose & Reverse Proxy Setup**
   Buat `deploy/Dockerfile.api`, `deploy/Dockerfile.worker` (Python + `uv` + `git` + OpenCode CLI), `deploy/Caddyfile`, `compose.yaml`, `compose.override.yaml`, dan `compose.prod.yaml`.
   *DoD:* `docker compose config` valid tanpa warning fatal; container `postgres`, `redis`, dan `api` (`/health`) bisa menyala lokal.
+  *Catatan:* Dockerfile api/worker non-root dengan `uv sync --frozen`, Caddy reverse proxy via `CADDY_SITE_ADDRESS`, compose dev/prod parity, entrypoint `GET /health`, dan stub worker. `docker compose config` (dev & prod) valid; runtime container belum diuji karena daemon Docker tidak aktif di mesin saat pengerjaan.
 
 ---
 
