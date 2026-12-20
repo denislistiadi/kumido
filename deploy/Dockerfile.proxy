@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1
+
+# Build the SPA with the same lockfile used by local development.
+FROM node:22-alpine AS frontend
+
+WORKDIR /app
+
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+COPY frontend/ ./
+RUN npm run build
+
+# Serve the static build through Caddy. The Caddyfile is mounted by Compose.
+FROM caddy:2-alpine
+
+COPY --from=frontend /app/dist /srv

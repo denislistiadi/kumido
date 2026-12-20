@@ -1,7 +1,23 @@
 # Local development: CADDY_SITE_ADDRESS defaults to :80 and serves plain HTTP.
 # Production: set CADDY_SITE_ADDRESS to your domain and Caddy obtains TLS
 # certificates automatically.
+#
+# The API owns /api/* and /health. Every other path is served from the SPA
+# build with an index.html fallback for client-side routing.
 {$CADDY_SITE_ADDRESS::80} {
 	encode zstd gzip
-	reverse_proxy api:8000
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle /health {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
 }

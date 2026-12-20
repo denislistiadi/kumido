@@ -10,4 +10,5 @@
 **/*.py[cod]
 tests
 docs
-frontend
+frontend/node_modules
+frontend/dist

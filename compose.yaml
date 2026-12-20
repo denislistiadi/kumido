@@ -17,7 +17,9 @@ x-app-environment: &app-environment
 
 services:
   proxy:
-    image: caddy:2-alpine
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.proxy
     environment:
       CADDY_SITE_ADDRESS: "${CADDY_SITE_ADDRESS:-:80}"
     volumes:
