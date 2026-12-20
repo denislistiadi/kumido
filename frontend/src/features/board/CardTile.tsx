@@ -1,4 +1,5 @@
-import type { DragEvent } from "react";
+import { useDraggable } from "@dnd-kit/core";
+import { useCallback, useEffect, useRef } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { activeRole, deriveCardStatus, type CardStatus } from "@/features/board/cardStatus";
@@ -11,12 +12,9 @@ interface CardTileProps {
   column: WorkflowColumn;
   targetColumns: WorkflowColumn[];
   selected: boolean;
-  dragging: boolean;
   moving: boolean;
   onSelect: (cardId: string) => void;
   onMove: (cardId: string, columnId: string) => void;
-  onDragStart: (event: DragEvent<HTMLElement>, cardId: string) => void;
-  onDragEnd: () => void;
 }
 
 const statusVariants: Record<CardStatus, "running" | "blocked" | "ready"> = {
@@ -30,33 +28,68 @@ export function CardTile({
   column,
   targetColumns,
   selected,
-  dragging,
   moving,
   onSelect,
   onMove,
-  onDragStart,
-  onDragEnd,
 }: CardTileProps) {
   const status = deriveCardStatus(card, column);
   const role = activeRole(card, column);
   const canMove = targetColumns.length > 0 && !card.is_blocked;
 
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
+    id: card.id,
+    data: { cardId: card.id, columnId: card.column_id },
+    disabled: !canMove || moving,
+  });
+
+  const setCardRef = useCallback(
+    (node: HTMLElement | null) => {
+      setNodeRef(node);
+      setActivatorNodeRef(node);
+    },
+    [setNodeRef, setActivatorNodeRef],
+  );
+
+  const wasDraggingRef = useRef(false);
+
+  useEffect(() => {
+    if (isDragging) {
+      wasDraggingRef.current = true;
+      return;
+    }
+    if (!wasDraggingRef.current) {
+      return;
+    }
+    const timeout = window.setTimeout(() => {
+      wasDraggingRef.current = false;
+    }, 80);
+    return () => window.clearTimeout(timeout);
+  }, [isDragging]);
+
+  function handleSelect() {
+    if (isDragging || wasDraggingRef.current) {
+      return;
+    }
+    onSelect(card.id);
+  }
+
   return (
     <article
-      draggable={!moving}
-      onDragStart={(event) => onDragStart(event, card.id)}
-      onDragEnd={onDragEnd}
+      ref={setCardRef}
+      {...attributes}
+      {...(canMove && !moving ? listeners : {})}
       className={cn(
-        "group rounded-lg border bg-card transition-colors duration-150 ease-out",
+        "group rounded-lg border bg-card transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
         selected ? "border-primary" : "border-border hover:border-strong",
-        dragging ? "opacity-60 shadow-quiet" : null,
+        canMove && !moving ? "touch-none" : null,
+        isDragging ? "opacity-40" : null,
         moving ? "opacity-70" : null,
       )}
     >
       <button
         type="button"
         aria-current={selected ? "true" : undefined}
-        onClick={() => onSelect(card.id)}
+        onClick={handleSelect}
         className="block w-full rounded-t-lg px-3 pb-1.5 pt-2.5 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
         <span className="flex items-center justify-between gap-2">
@@ -83,6 +116,37 @@ export function CardTile({
         </span>
         {canMove ? (
           <MoveMenu targets={targetColumns} onMove={(columnId) => onMove(card.id, columnId)} />
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+export function CardDragPreview({
+  card,
+  column,
+}: {
+  card: CardSummary;
+  column: WorkflowColumn;
+}) {
+  const status = deriveCardStatus(card, column);
+  const role = activeRole(card, column);
+
+  return (
+    <article className="w-[296px] cursor-grabbing rounded-lg border border-primary bg-card px-3 py-2.5 shadow-drag">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono text-xs font-medium tabular-nums text-ink-secondary">
+          {card.code}
+        </span>
+        {status ? <Badge variant={statusVariants[status]}>{status}</Badge> : null}
+      </div>
+      <p className="mt-1.5 line-clamp-2 text-sm font-medium leading-snug text-ink">{card.title}</p>
+      <div className="mt-2 flex min-h-5 items-center gap-2">
+        {role ? <span className="truncate font-mono text-xs text-ink-muted">{role}</span> : null}
+        {card.retry_count > 0 ? (
+          <span className="font-mono text-xs tabular-nums text-status-running-fg">
+            retry {card.retry_count}
+          </span>
         ) : null}
       </div>
     </article>

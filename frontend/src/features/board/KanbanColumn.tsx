@@ -1,4 +1,4 @@
-import type { DragEvent } from "react";
+import { useDroppable } from "@dnd-kit/core";
 
 import { CardTile } from "@/features/board/CardTile";
 import { cn } from "@/lib/utils";
@@ -9,16 +9,10 @@ interface KanbanColumnProps {
   cards: CardSummary[];
   targetColumns: WorkflowColumn[];
   selectedCardId: string | null;
-  draggingCardId: string | null;
   movingCardId: string | null;
-  dropAllowed: boolean;
   isDropTarget: boolean;
   onSelectCard: (cardId: string) => void;
   onMoveCard: (cardId: string, columnId: string) => void;
-  onDragStart: (event: DragEvent<HTMLElement>, cardId: string) => void;
-  onDragEnd: () => void;
-  onDragOver: (event: DragEvent<HTMLElement>, columnId: string) => void;
-  onDrop: (event: DragEvent<HTMLElement>, columnId: string) => void;
 }
 
 export function KanbanColumn({
@@ -26,28 +20,24 @@ export function KanbanColumn({
   cards,
   targetColumns,
   selectedCardId,
-  draggingCardId,
   movingCardId,
-  dropAllowed,
   isDropTarget,
   onSelectCard,
   onMoveCard,
-  onDragStart,
-  onDragEnd,
-  onDragOver,
-  onDrop,
 }: KanbanColumnProps) {
-  const highlighted = dropAllowed && isDropTarget;
+  const { setNodeRef } = useDroppable({
+    id: column.id,
+    data: { columnId: column.id },
+  });
   const modeLabel = column.mode === "agent" ? `@${column.agent ?? "agent"}` : "manual";
 
   return (
     <section
+      ref={setNodeRef}
       aria-label={column.label}
-      onDragOver={(event) => onDragOver(event, column.id)}
-      onDrop={(event) => onDrop(event, column.id)}
       className={cn(
         "flex h-full w-[312px] shrink-0 flex-col rounded-lg border transition-colors duration-150 ease-out",
-        highlighted ? "border-primary bg-accent" : "border-border bg-column",
+        isDropTarget ? "border-primary bg-accent" : "border-border bg-column",
       )}
     >
       <header className="flex items-start justify-between gap-2 px-3 pb-2 pt-2.5">
@@ -70,12 +60,9 @@ export function KanbanColumn({
             column={column}
             targetColumns={targetColumns}
             selected={selectedCardId === card.id}
-            dragging={draggingCardId === card.id}
             moving={movingCardId === card.id}
             onSelect={onSelectCard}
             onMove={onMoveCard}
-            onDragStart={onDragStart}
-            onDragEnd={onDragEnd}
           />
         ))}
         {cards.length === 0 ? (
