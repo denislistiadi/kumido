@@ -33,12 +33,14 @@ Aturan eksekusi: Kerjakan secara berurutan per Milestone. Jangan centang `[x]` s
 ---
 
 ## Milestone 2: Persistence, Migrations & Auth
-- [ ] **M2-T1: SQLAlchemy 2.0 Async Models & Alembic Setup**
+- [x] **M2-T1: SQLAlchemy 2.0 Async Models & Alembic Setup**
   Buat ORM models untuk 5 tabel di `docs/SPEC.md` (termasuk `card_prefix` default `KMD` dan `next_card_seq` pada `projects`), konfigurasi Alembic async, dan migrasi awal (`001_initial_schema`).
   *DoD:* `alembic upgrade head` sukses berjalan di PostgreSQL Docker.
-- [ ] **M2-T2: Repository Implementations**
+  *Catatan:* ORM SQLAlchemy 2.0 (`Mapped`, `mapped_column`, JSONB) untuk `projects`, `cards`, `agent_runs`, `handoff_reports`, `audit_events` lengkap dengan default DB, check/unique constraint, dan indeks; Alembic async di `migrations/env.py` membaca `DATABASE_URL` dari `src/config.py`; migrasi `001_initial_schema` lulus `upgrade head`, `downgrade base`, re-upgrade, dan `alembic check` di PostgreSQL Docker.
+- [x] **M2-T2: Repository Implementations**
   Implementasikan repository PostgreSQL untuk `Project`, `Card` (dengan generasi kode atomik `KMD-<seq>` via `SELECT ... FOR UPDATE`), `AgentRun`, `HandoffReport`, dan `AuditEvent` mengikuti domain ports.
   *DoD:* Integration test CRUD, keunikan kode `KMD-*` saat konkuren, dan query riwayat run berjalan lulus.
+  *Catatan:* 5 repository PostgreSQL konkret sesuai Protocol di `src/domain/ports/repositories.py` tanpa base repository generik, mapping ORM <-> domain di `src/infrastructure/db/mappers.py`, alokasi kode atomik via `SELECT ... FOR UPDATE` pada baris `projects`, serta integration test pada database terisolasi untuk CRUD, riwayat run/handoff/audit, default DB, dan keunikan kode konkuren via `asyncio.gather`.
 - [ ] **M2-T3: Single-Admin JWT Cookie Auth**
   Implementasikan autentikasi admin tunggal berbasis env (`ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `JWT_SECRET`) dengan `HttpOnly` cookie, endpoint `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, dan dependency guard.
   *DoD:* Request tanpa cookie ke endpoint terlindungi mengembalikan `401`.
