@@ -5,12 +5,14 @@ Aturan eksekusi: Kerjakan secara berurutan per Milestone. Jangan centang `[x]` s
 ---
 
 ## Milestone 0: Bootstrap & Docker Dev/Prod Parity
-- [ ] **M0-T1: Project & Tooling Init**
+- [x] **M0-T1: Project & Tooling Init**
   Inisialisasi proyek Python 3.12 (`kumido`) dengan `uv`, `pyproject.toml`, konfigurasi `ruff`, `mypy`, `pytest-asyncio`, `.env.example`, `src/config.py` (`pydantic-settings`), dan `src/logging.py` (`structlog` JSON).
   *DoD:* `uv sync` dan `uv run pytest` berjalan tanpa error.
-- [ ] **M0-T2: Default Workflow & Agent Configs**
+  *Catatan:* Proyek `uv` Python 3.12 dengan ruff, mypy strict, pytest-asyncio, `.env.example`, `src/config.py`, `src/logging.py`, dan unit test dasar.
+- [x] **M0-T2: Default Workflow & Agent Configs**
   Buat `configs/agents.yaml` (role `coder`, `qa`, plus contoh terkomentar `product_researcher` dan `marketing`) dan `configs/workflows/engineering.yaml`.
   *DoD:* File YAML valid dan mencerminkan aturan transisi di `docs/SPEC.md`.
+  *Catatan:* Registry role `coder`/`qa` dengan model placeholder, contoh `product_researcher`/`marketing` terkomentar, dan workflow `engineering` (`max_retries: 2`) sesuai transisi SPEC.
 - [ ] **M0-T3: Docker Compose & Reverse Proxy Setup**
   Buat `deploy/Dockerfile.api`, `deploy/Dockerfile.worker` (Python + `uv` + `git` + OpenCode CLI), `deploy/Caddyfile`, `compose.yaml`, `compose.override.yaml`, dan `compose.prod.yaml`.
   *DoD:* `docker compose config` valid tanpa warning fatal; container `postgres`, `redis`, dan `api` (`/health`) bisa menyala lokal.
