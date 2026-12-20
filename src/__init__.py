@@ -1,0 +1,1 @@
+"""Kumido application package."""

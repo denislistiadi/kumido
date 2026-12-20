@@ -1,0 +1,52 @@
+[project]
+name = "kumido"
+version = "0.1.0"
+description = "Kanban-driven orchestration platform that delegates engineering work to OpenCode agents."
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.13.0",
+    "arq>=0.26.0",
+    "asyncpg>=0.29.0",
+    "fastapi>=0.115.0",
+    "psutil>=6.0.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.5.0",
+    "pyyaml>=6.0.2",
+    "redis>=5.0.0",
+    "sqlalchemy[asyncio]>=2.0.35",
+    "sse-starlette>=2.1.0",
+    "structlog>=24.4.0",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.11.0",
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.6.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "ASYNC", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "."
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
