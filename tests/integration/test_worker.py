@@ -32,6 +32,7 @@ from src.infrastructure.db.repositories import (
 )
 from src.infrastructure.git.worktree_manager import GitWorktreeManager
 from src.infrastructure.queue.arq_queue import (
+    LOG_STREAM_EOF,
     ArqJobQueue,
     control_channel,
     log_channel,
@@ -288,6 +289,10 @@ async def test_worker_streams_logs_flushes_periodically_and_persists_diff(
         assert running_run.log_text == "boot line\n"
         runner.release.set()
         await asyncio.wait_for(execute_task, timeout=10)
+        await _wait_until(
+            lambda: _eof_published(logged_messages),
+            max_wait_seconds=2.0,
+        )
     finally:
         runner.release.set()
         if not execute_task.done():
@@ -324,6 +329,7 @@ async def test_worker_streams_logs_flushes_periodically_and_persists_diff(
     payloads = [payload for _, payload in logged_messages]
     assert "boot line" in payloads
     assert "finished line" in payloads
+    assert payloads[-1] == LOG_STREAM_EOF
 
     async with session_factory() as session:
         reports = await SqlHandoffReportRepository(session).list_by_card(card.id)
@@ -350,6 +356,12 @@ async def test_worker_streams_logs_flushes_periodically_and_persists_diff(
         job.function == "execute_agent_run" and tuple(job.args) == (str(card.id), "qa")
         for job in queued
     )
+
+
+async def _eof_published(messages: list[tuple[str, str]]) -> bool | None:
+    if messages and messages[-1][1] == LOG_STREAM_EOF:
+        return True
+    return None
 
 
 async def _first_run_with_log(

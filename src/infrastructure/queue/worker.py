@@ -46,6 +46,7 @@ from src.infrastructure.db.repositories import (
 from src.infrastructure.db.session import build_engine, build_session_factory
 from src.infrastructure.git.worktree_manager import GitWorktreeManager
 from src.infrastructure.queue.arq_queue import (
+    LOG_STREAM_EOF,
     ArqJobQueue,
     control_channel,
     log_channel,
@@ -287,7 +288,7 @@ async def _execute_agent_run(
     except RunnerCancelledError:
         await _stop_task(flusher_task)
         await _stop_task(listener_task)
-        await _finalize_cancelled_run(deps, prepared, log_lines)
+        await _finalize_cancelled_run(deps, redis, prepared, log_lines)
         return
     except RunnerTimeoutError as exc:
         await _stop_task(flusher_task)
@@ -540,6 +541,14 @@ async def _capture_git_state(
     return commit_sha, diff_text
 
 
+async def _publish_log_line(redis: ArqRedis, run_id: UUID, line: str) -> None:
+    await redis.publish(log_channel(run_id), line)
+
+
+async def _publish_log_eof(redis: ArqRedis, run_id: UUID) -> None:
+    await redis.publish(log_channel(run_id), LOG_STREAM_EOF)
+
+
 async def _persist_run_and_handoff(
     deps: WorkerDependencies,
     prepared: _PreparedRun,
@@ -587,7 +596,9 @@ async def _finalize_result_run(
 ) -> None:
     logger = structlog.get_logger("kumido.worker.run")
     if result.diagnostic:
-        log_lines.append(f"[handoff] {result.diagnostic}\n")
+        diagnostic_line = f"[handoff] {result.diagnostic}"
+        log_lines.append(f"{diagnostic_line}\n")
+        await _publish_log_line(redis, prepared.run.id, diagnostic_line)
     commit_sha, diff_text = await _capture_git_state(deps, prepared)
     status = AgentRunStatus.COMPLETED if result.exit_code == 0 else AgentRunStatus.FAILED
     saved_run = await _persist_run_and_handoff(
@@ -619,6 +630,7 @@ async def _finalize_result_run(
         outcome,
         verdict_value=result.verdict.value,
     )
+    await _publish_log_eof(redis, prepared.run.id)
 
 
 async def _finalize_error_run(
@@ -630,7 +642,9 @@ async def _finalize_error_run(
     reason: str,
     exit_code: int,
 ) -> None:
-    log_lines.append(f"[error] {reason}\n")
+    error_line = f"[error] {reason}"
+    log_lines.append(f"{error_line}\n")
+    await _publish_log_line(redis, prepared.run.id, error_line)
     commit_sha, diff_text = await _capture_git_state(deps, prepared)
     saved_run = await _persist_run_and_handoff(
         deps,
@@ -656,14 +670,18 @@ async def _finalize_error_run(
         AgentOutcome.ERROR,
         verdict_value=None,
     )
+    await _publish_log_eof(redis, prepared.run.id)
 
 
 async def _finalize_cancelled_run(
     deps: WorkerDependencies,
+    redis: ArqRedis,
     prepared: _PreparedRun,
     log_lines: list[str],
 ) -> None:
-    log_lines.append("[cancelled] Agent run cancelled.\n")
+    cancelled_line = "[cancelled] Agent run cancelled."
+    log_lines.append(f"{cancelled_line}\n")
+    await _publish_log_line(redis, prepared.run.id, cancelled_line)
     commit_sha, diff_text = await _capture_git_state(deps, prepared)
     saved_run = await _persist_run_and_handoff(
         deps,
@@ -695,6 +713,7 @@ async def _finalize_cancelled_run(
         card_id=str(prepared.card.id),
         role_id=prepared.role.id,
     )
+    await _publish_log_eof(redis, prepared.run.id)
 
 
 async def _apply_agent_outcome(

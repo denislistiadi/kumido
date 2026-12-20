@@ -6,6 +6,7 @@ from arq.connections import ArqRedis, RedisSettings, create_pool
 
 LOG_CHANNEL_PREFIX = "kumido:logs:"
 CONTROL_CHANNEL_PREFIX = "kumido:control:"
+LOG_STREAM_EOF = "__kumido_stream_eof__"
 
 
 def log_channel(run_id: UUID) -> str:
