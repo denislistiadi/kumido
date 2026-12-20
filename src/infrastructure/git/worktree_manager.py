@@ -52,7 +52,9 @@ class GitWorktreeManager:
         repo_path = self._repo_path(slug)
         async with self._lock_for(slug):
             if repo_path.is_dir():
-                await self._run_git(repo_path, "fetch", "--prune", "origin")
+                # Avoid --prune: in a mirror clone it deletes local card branches
+                # (kumido/<code>) that are not present on the upstream remote.
+                await self._run_git(repo_path, "fetch", "origin")
             else:
                 repo_path.parent.mkdir(parents=True, exist_ok=True)
                 try:

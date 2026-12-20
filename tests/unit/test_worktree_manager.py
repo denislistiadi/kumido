@@ -115,6 +115,12 @@ async def test_diff_head_sha_cleanup_and_fetch(tmp_path: Path) -> None:
 
     assert _git(source_repo, "rev-parse", "main").strip() == initial_sha
 
+    # Re-fetching upstream must preserve the card branch and existing worktree.
+    await manager.ensure_repo("demo", str(source_repo), default_branch="main")
+    reused = await manager.create_worktree("demo", "KMD-12", base_branch="main")
+    assert reused.worktree_path == card.worktree_path
+    assert await manager.get_head_sha(reused.worktree_path) == new_sha
+
     await manager.remove_worktree("demo", "KMD-12")
     assert not card.worktree_path.exists()
     assert _git(card.repo_path, "branch", "--list", "kumido/kmd-12").strip() == ""
