@@ -59,7 +59,10 @@ async def _recreate_database(base_url: str, database: str) -> None:
 def test_database_url() -> str:
     base_url = get_settings().database_url
     database = _test_database_name(base_url)
-    asyncio.run(_recreate_database(base_url, database))
+    try:
+        asyncio.run(_recreate_database(base_url, database))
+    except OSError as exc:
+        pytest.skip(f"PostgreSQL is unavailable for integration tests: {exc}")
     url = _with_database(base_url, database)
 
     previous = os.environ.get("DATABASE_URL")
