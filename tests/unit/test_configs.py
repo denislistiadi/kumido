@@ -19,12 +19,13 @@ def test_agent_registry_defines_coder_and_qa() -> None:
 
     for role_id in ("coder", "qa"):
         role = roles[role_id]
-        assert isinstance(role["model"], str)
-        assert role["model"]
+        assert role["model"] == "opencode/deepseek-v4.1-flash-free"
         assert isinstance(role["timeout_seconds"], int)
         assert role["timeout_seconds"] > 0
         assert isinstance(role["instructions"], str)
         assert role["instructions"].strip()
+
+    assert roles["qa"]["timeout_seconds"] == 300
 
 
 def test_agent_registry_documents_future_roles_as_comments() -> None:
@@ -62,6 +63,10 @@ def test_workflow_matches_default_engineering_rules() -> None:
     assert qa_review["transitions"]["on_error"] == "blocked"
 
     assert "done" in columns["ready_to_approve"]["transitions"]["manual"]
+
+    blocked = columns["blocked"]
+    assert blocked["mode"] == "manual"
+    assert blocked["transitions"]["manual"] == ["backlog", "coding", "qa_review"]
     assert columns["done"]["terminal"] is True
 
 

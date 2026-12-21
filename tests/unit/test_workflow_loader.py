@@ -33,12 +33,13 @@ def test_loads_checked_in_agent_registry() -> None:
     assert set(registry.roles) == {"coder", "qa"}
     coder = registry.roles["coder"]
     assert coder.id == "coder"
-    assert coder.model
+    assert coder.model == "opencode/deepseek-v4.1-flash-free"
     assert coder.timeout_seconds == 900
     assert ".kumido/handoff.json" in coder.instructions
 
     qa = registry.roles["qa"]
-    assert qa.timeout_seconds == 600
+    assert qa.model == "opencode/deepseek-v4.1-flash-free"
+    assert qa.timeout_seconds == 300
     assert "NEEDS_HUMAN" in qa.instructions
 
 
@@ -81,6 +82,10 @@ def test_loads_checked_in_engineering_workflow() -> None:
     ready_to_approve = workflow.columns["ready_to_approve"]
     assert ready_to_approve.mode is ColumnMode.MANUAL
     assert ready_to_approve.transitions.manual == ("done",)
+
+    blocked = workflow.columns["blocked"]
+    assert blocked.mode is ColumnMode.MANUAL
+    assert blocked.transitions.manual == ("backlog", "coding", "qa_review")
     assert workflow.columns["done"].terminal is True
 
 
