@@ -150,6 +150,8 @@ def build_worker(
         burst=burst,
         handle_signals=handle_signals,
         poll_delay=poll_delay,
+        health_check_interval=10,
+        health_check_key="kumido:worker:health",
     )
 
 

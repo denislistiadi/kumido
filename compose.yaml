@@ -2,6 +2,7 @@ name: kumido
 
 x-app-environment: &app-environment
   APP_ENV: ${APP_ENV:-development}
+  DEBUG: ${DEBUG:-false}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   CONFIGS_DIR: ${CONFIGS_DIR:-configs}
   DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER:-kumido}:${POSTGRES_PASSWORD:-kumido}@postgres:5432/${POSTGRES_DB:-kumido}"
@@ -9,17 +10,20 @@ x-app-environment: &app-environment
   MAX_CONCURRENCY: ${MAX_CONCURRENCY:-2}
   WORKSPACES_ROOT: ${WORKSPACES_ROOT:-/workspaces}
   ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-  ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
-  JWT_SECRET: ${JWT_SECRET:-}
   JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
   AUTH_COOKIE_NAME: ${AUTH_COOKIE_NAME:-kumido_session}
-  AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-}
+  AUTH_COOKIE_SECURE: "${AUTH_COOKIE_SECURE:-}"
+  AUTH_COOKIE_SAMESITE: ${AUTH_COOKIE_SAMESITE:-lax}
+  AUTH_COOKIE_DOMAIN: "${AUTH_COOKIE_DOMAIN:-}"
+  CORS_ORIGINS: "${CORS_ORIGINS:-}"
+  TRUSTED_HOSTS: "${TRUSTED_HOSTS:-*}"
 
 services:
   proxy:
     build:
       context: .
       dockerfile: deploy/Dockerfile.proxy
+    restart: unless-stopped
     environment:
       CADDY_SITE_ADDRESS: "${CADDY_SITE_ADDRESS:-:80}"
     volumes:
@@ -28,11 +32,29 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1:2019/config/
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
 
   api:
     build:
       context: .
       dockerfile: deploy/Dockerfile.api
+    restart: unless-stopped
+    # Secrets (including $argon2id$ hashes and JWT_SECRET) are passed straight
+    # from .env at runtime instead of expanded through Compose interpolation.
+    env_file:
+      - path: .env
+        required: false
     environment: *app-environment
     expose:
       - "8000"
@@ -56,10 +78,14 @@ services:
     build:
       context: .
       dockerfile: deploy/Dockerfile.worker
+    restart: unless-stopped
     init: true
-    environment:
-      <<: *app-environment
-      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+    # OPENCODE_API_KEY, ADMIN_PASSWORD_HASH, and JWT_SECRET come from .env via
+    # env_file so literal $ characters are preserved.
+    env_file:
+      - path: .env
+        required: false
+    environment: *app-environment
     volumes:
       - workspaces:/workspaces
     depends_on:
@@ -67,9 +93,20 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, redis; client = redis.Redis.from_url(os.environ['REDIS_URL']); raise SystemExit(0 if client.exists('kumido:worker:health') else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-kumido}
       POSTGRES_USER: ${POSTGRES_USER:-kumido}
@@ -85,6 +122,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis_data:/data

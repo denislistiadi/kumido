@@ -24,6 +24,8 @@ RUN groupadd --gid 1001 kumido \
 
 COPY --chown=kumido:kumido src ./src
 COPY --chown=kumido:kumido configs ./configs
+COPY --chown=kumido:kumido alembic.ini ./
+COPY --chown=kumido:kumido migrations ./migrations
 
 USER kumido
 
