@@ -2,10 +2,47 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from argon2 import PasswordHasher
+from argon2.exceptions import Argon2Error
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+DEFAULT_LOCAL_ADMIN_PASSWORD = "kumido-admin"
+_INSECURE_JWT_SECRET_MARKERS = (
+    "change-me",
+    "changeme",
+    "change_me",
+    "replace-me",
+    "replace_me",
+    "dev-secret",
+    "development-secret",
+    "default-secret",
+    "insecure",
+    "not-a-secret",
+    "example-secret",
+    "your-secret",
+    "your-jwt",
+    "super-secret",
+    "local-dev",
+)
+_MIN_JWT_SECRET_DISTINCT_CHARS = 8
+_default_password_hasher = PasswordHasher()
+
+
+def _is_insecure_jwt_secret(secret: str) -> bool:
+    normalized = secret.strip().lower()
+    if len(set(normalized)) < _MIN_JWT_SECRET_DISTINCT_CHARS:
+        return True
+    return any(marker in normalized for marker in _INSECURE_JWT_SECRET_MARKERS)
+
+
+def _matches_default_local_admin_password(password_hash: str) -> bool:
+    try:
+        return _default_password_hasher.verify(password_hash, DEFAULT_LOCAL_ADMIN_PASSWORD)
+    except (Argon2Error, ValueError):
+        return False
 
 
 class Settings(BaseSettings):
@@ -18,6 +55,7 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["development", "test", "production"] = "development"
+    debug: bool = False
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     database_url: str = Field(min_length=1)
     redis_url: str = Field(min_length=1)
@@ -31,6 +69,11 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = Field(default=720, ge=1)
     auth_cookie_name: str = Field(default="kumido_session", min_length=1)
     auth_cookie_secure: bool | None = None
+    auth_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    auth_cookie_domain: str | None = None
+
+    cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    trusted_hosts: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["*"])
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -61,6 +104,46 @@ class Settings(BaseSettings):
         if value is None or value == "":
             return None
         return value
+
+    @field_validator("auth_cookie_samesite", mode="before")
+    @classmethod
+    def _normalize_cookie_samesite(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+    @field_validator("auth_cookie_domain", mode="before")
+    @classmethod
+    def _empty_cookie_domain_is_unset(cls, value: object) -> object:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        return value
+
+    @field_validator("cors_origins", "trusted_hosts", mode="before")
+    @classmethod
+    def _parse_comma_separated_list(cls, value: object) -> object:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @model_validator(mode="after")
+    def _enforce_production_hardening(self) -> Self:
+        if self.app_env != "production":
+            return self
+        if self.debug or self.log_level == "DEBUG":
+            raise ValueError("DEBUG must be disabled when APP_ENV=production")
+        if _is_insecure_jwt_secret(self.jwt_secret):
+            raise ValueError(
+                "JWT_SECRET uses an insecure development/default value when APP_ENV=production"
+            )
+        if _matches_default_local_admin_password(self.admin_password_hash):
+            raise ValueError(
+                "ADMIN_PASSWORD_HASH must not use the default local admin password "
+                "when APP_ENV=production"
+            )
+        return self
 
     @property
     def cookie_secure(self) -> bool:

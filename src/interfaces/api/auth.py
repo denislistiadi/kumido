@@ -94,9 +94,10 @@ async def login(
         value=token,
         max_age=settings.jwt_expire_minutes * 60,
         path="/",
+        domain=settings.auth_cookie_domain,
         secure=settings.cookie_secure,
         httponly=True,
-        samesite="lax",
+        samesite=settings.auth_cookie_samesite,
     )
     return AdminResponse(email=settings.admin_email)
 
@@ -110,9 +111,10 @@ async def logout(
     response.delete_cookie(
         key=settings.auth_cookie_name,
         path="/",
+        domain=settings.auth_cookie_domain,
         secure=settings.cookie_secure,
         httponly=True,
-        samesite="lax",
+        samesite=settings.auth_cookie_samesite,
     )
 
 
