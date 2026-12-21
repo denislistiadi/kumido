@@ -91,6 +91,25 @@ async def test_streams_stdout_and_stderr_and_validates_handoff(
     assert result.duration_seconds >= 0
 
 
+async def test_passes_opencode_api_key_to_subprocess(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENCODE_API_KEY", "zen-test-key")
+    script = (
+        "import os, pathlib\n"
+        "pathlib.Path('env.txt').write_text(\n"
+        "    os.environ.get('OPENCODE_API_KEY', 'missing'), encoding='utf-8'\n"
+        ")\n"
+    )
+    worktree = tmp_path / "wt"
+
+    result = await _runner_for(script).run(_request(worktree))
+
+    assert result.exit_code == 0
+    assert (worktree / "env.txt").read_text(encoding="utf-8") == "zen-test-key"
+
+
 @pytest.mark.parametrize(
     ("script", "expected_fragment"),
     [

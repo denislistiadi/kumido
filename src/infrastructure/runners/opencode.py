@@ -1,6 +1,7 @@
 """Run OpenCode CLI agents with streaming logs and process tree control."""
 
 import asyncio
+import os
 import time
 from collections.abc import Sequence
 from contextlib import suppress
@@ -41,7 +42,7 @@ class OpenCodeCliRunner:
 
         command = self._build_command(request)
         started_at = time.monotonic()
-        process = await self._spawn(command, request.worktree_path)
+        process = await self._spawn(command, request.worktree_path, self._build_env())
         assert process.stdout is not None
         assert process.stderr is not None
 
@@ -109,14 +110,21 @@ class OpenCodeCliRunner:
         )
 
     @staticmethod
+    def _build_env() -> dict[str, str]:
+        """Inherit the worker environment so provider keys reach the CLI."""
+        return dict(os.environ)
+
+    @staticmethod
     async def _spawn(
         command: tuple[str, ...],
         worktree_path: Path,
+        env: dict[str, str],
     ) -> asyncio.subprocess.Process:
         try:
             return await asyncio.create_subprocess_exec(
                 *command,
                 cwd=str(worktree_path),
+                env=env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
