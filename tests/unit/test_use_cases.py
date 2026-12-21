@@ -251,6 +251,62 @@ async def test_move_card_to_manual_column_does_not_enqueue_agent() -> None:
     assert audits.events[0].metadata["trigger_agent"] is None
 
 
+@pytest.mark.parametrize(
+    ("target_column", "expected_agent"),
+    [
+        ("backlog", None),
+        ("coding", "coder"),
+        ("qa_review", "qa"),
+    ],
+)
+async def test_move_blocked_card_recovers_state_and_enqueues_target_agent(
+    target_column: str,
+    expected_agent: str | None,
+) -> None:
+    card = _card("blocked", is_blocked=True, retry_count=2)
+    cards = FakeCardRepository()
+    cards.cards[card.id] = card
+    audits = FakeAuditEventRepository()
+    queue = FakeJobQueue()
+    use_case = MoveCardUseCase(cards, audits, queue, _state_machine())
+
+    saved = await use_case.execute(card.id, target_column)
+
+    assert saved.column_id == target_column
+    assert saved.is_blocked is False
+    assert saved.retry_count == 0
+    assert cards.cards[card.id] == saved
+    expected_enqueued = [(card.id, expected_agent)] if expected_agent is not None else []
+    assert queue.enqueued_agent_runs == expected_enqueued
+    assert len(audits.events) == 1
+    event = audits.events[0]
+    assert event.event_type == "card.moved"
+    assert event.metadata["from"] == "blocked"
+    assert event.metadata["to"] == target_column
+    assert event.metadata["retry_count"] == 0
+    assert event.metadata["is_blocked"] is False
+    assert event.metadata["recovered"] is True
+    assert event.metadata["trigger_agent"] == expected_agent
+
+
+async def test_move_blocked_card_from_initial_column_is_rejected() -> None:
+    card = _card("backlog", is_blocked=True, retry_count=2)
+    cards = FakeCardRepository()
+    cards.cards[card.id] = card
+    audits = FakeAuditEventRepository()
+    queue = FakeJobQueue()
+    use_case = MoveCardUseCase(cards, audits, queue, _state_machine())
+
+    with pytest.raises(CardBlockedError):
+        await use_case.execute(card.id, "coding")
+
+    assert card.column_id == "backlog"
+    assert card.is_blocked is True
+    assert card.retry_count == 2
+    assert queue.enqueued_agent_runs == []
+    assert audits.events == []
+
+
 async def test_move_card_rejects_invalid_transition_without_side_effects() -> None:
     card = _card("backlog")
     cards = FakeCardRepository()

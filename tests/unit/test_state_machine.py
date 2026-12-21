@@ -87,12 +87,46 @@ def test_terminal_column_has_no_outgoing_manual_transition() -> None:
         machine.transition(_card("done"), "backlog")
 
 
-def test_blocked_card_cannot_be_moved_manually() -> None:
+@pytest.mark.parametrize(
+    ("target_column", "trigger_agent"),
+    [
+        ("backlog", None),
+        ("coding", "coder"),
+        ("qa_review", "qa"),
+    ],
+)
+def test_blocked_card_can_be_recovered_from_blocked_column(
+    target_column: str,
+    trigger_agent: str | None,
+) -> None:
+    machine = _machine()
+    card = _card("blocked", retry_count=2, is_blocked=True)
+
+    decision = machine.transition(card, target_column)
+
+    assert decision.next_column == target_column
+    assert decision.trigger_agent == trigger_agent
+    assert decision.clears_block is True
+    decision.apply_to(card)
+    assert card.column_id == target_column
+    assert card.retry_count == 0
+    assert card.is_blocked is False
+
+
+def test_blocked_card_cannot_be_recovered_from_initial_column() -> None:
     machine = _machine()
     card = _card("backlog", is_blocked=True)
 
     with pytest.raises(CardBlockedError):
         machine.transition(card, "coding")
+
+
+def test_blocked_card_cannot_move_to_terminal_column() -> None:
+    machine = _machine()
+    card = _card("ready_to_approve", is_blocked=True)
+
+    with pytest.raises(CardBlockedError):
+        machine.transition(card, "done")
 
 
 def test_blocked_card_cannot_process_agent_outcome() -> None:

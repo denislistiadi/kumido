@@ -123,6 +123,8 @@ async def _seed_project_card(
     column_id: str = "backlog",
     branch_name: str | None = None,
     worktree_path: str | None = None,
+    is_blocked: bool = False,
+    retry_count: int = 0,
 ) -> tuple[Project, Card]:
     async with session_factory() as session:
         project = await SqlProjectRepository(session).save(
@@ -144,6 +146,8 @@ async def _seed_project_card(
                 column_id=column_id,
                 branch_name=branch_name,
                 worktree_path=worktree_path,
+                is_blocked=is_blocked,
+                retry_count=retry_count,
             )
         )
         await session.commit()
@@ -464,6 +468,50 @@ async def test_project_card_move_diff_approve_flow(
         audits = await SqlAuditEventRepository(session).list_by_card(UUID(card_id))
     event_types = {event.event_type for event in audits}
     assert {"card.created", "card.moved", "card.approved"} <= event_types
+
+
+@pytest.mark.parametrize(
+    ("target_column", "expected_role"),
+    [
+        ("backlog", None),
+        ("qa_review", "qa"),
+    ],
+)
+async def test_blocked_card_recovery_move_is_accepted(
+    client: httpx2.AsyncClient,
+    app: FastAPI,
+    session_factory: async_sessionmaker[AsyncSession],
+    target_column: str,
+    expected_role: str | None,
+) -> None:
+    await _login(client)
+    _, card = await _seed_project_card(
+        session_factory,
+        column_id="blocked",
+        is_blocked=True,
+        retry_count=2,
+    )
+
+    response = await client.post(
+        f"/api/cards/{card.id}/move",
+        json={"column_id": target_column},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["column_id"] == target_column
+    assert body["is_blocked"] is False
+    assert body["retry_count"] == 0
+
+    queued = await app.state.api.redis.queued_jobs()
+    if expected_role is None:
+        assert not any(job.function == "execute_agent_run" for job in queued)
+    else:
+        assert any(
+            job.function == "execute_agent_run"
+            and tuple(job.args) == (str(card.id), expected_role)
+            for job in queued
+        )
 
 
 async def test_not_found_and_validation_error_mappings(

@@ -56,6 +56,8 @@ columns:
   blocked:
     label: Blocked
     mode: manual
+    transitions:
+      manual: [backlog, coding, qa_review]
 
   done:
     label: Done

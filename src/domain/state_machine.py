@@ -25,6 +25,7 @@ class TransitionDecision:
     trigger_agent: str | None = None
     retry_incremented: bool = False
     card_blocked: bool = False
+    clears_block: bool = False
 
     def apply_to(self, card: Card) -> None:
         """Apply the decision's state changes to a card entity."""
@@ -33,6 +34,9 @@ class TransitionDecision:
             card.retry_count += 1
         if self.card_blocked:
             card.is_blocked = True
+        if self.clears_block:
+            card.is_blocked = False
+            card.retry_count = 0
 
 
 class WorkflowStateMachine:
@@ -47,10 +51,17 @@ class WorkflowStateMachine:
         return self._workflow.initial_column.id
 
     def transition(self, card: Card, target_column: str) -> TransitionDecision:
-        """Validate and resolve a manual card move."""
-        self._ensure_not_blocked(card)
+        """Validate and resolve a manual card move.
+
+        Blocked cards may be recovered manually, but only by leaving a
+        non-initial manual column for a non-terminal target. This keeps the
+        initial column and terminal approval paths protected while allowing
+        the configured `blocked` recovery transitions.
+        """
         current = self._column(card.column_id)
         if current.mode is not ColumnMode.MANUAL:
+            if card.is_blocked:
+                raise CardBlockedError(f"Card {card.code} is blocked and cannot transition")
             raise InvalidTransitionError(
                 f"Column {current.id!r} is agent-controlled and cannot be moved manually"
             )
@@ -58,6 +69,13 @@ class WorkflowStateMachine:
             raise InvalidTransitionError(
                 f"Column {current.id!r} does not allow manual transition to {target_column!r}"
             )
+        target = self._column(target_column)
+        if card.is_blocked:
+            if current.initial or target.terminal:
+                raise CardBlockedError(
+                    f"Card {card.code} is blocked and cannot transition to {target_column!r}"
+                )
+            return self._decision_for_target(target_column, clears_block=True)
         return self._decision_for_target(target_column)
 
     def transition_on_outcome(self, card: Card, outcome: AgentOutcome) -> TransitionDecision:
@@ -99,6 +117,7 @@ class WorkflowStateMachine:
         *,
         retry_incremented: bool = False,
         card_blocked: bool = False,
+        clears_block: bool = False,
     ) -> TransitionDecision:
         target = self._column(target_column)
         trigger_agent = (
@@ -111,6 +130,7 @@ class WorkflowStateMachine:
             trigger_agent=trigger_agent,
             retry_incremented=retry_incremented,
             card_blocked=card_blocked,
+            clears_block=clears_block,
         )
 
     @staticmethod

@@ -46,6 +46,8 @@ class MoveCardUseCase:
                     "to": saved.column_id,
                     "code": saved.code,
                     "retry_count": saved.retry_count,
+                    "is_blocked": saved.is_blocked,
+                    "recovered": decision.clears_block,
                     "trigger_agent": decision.trigger_agent,
                 },
             )
