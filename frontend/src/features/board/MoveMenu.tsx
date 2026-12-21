@@ -3,6 +3,7 @@ import { ArrowRightLeft } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
@@ -28,12 +29,14 @@ export function MoveMenu({ targets, onMove }: MoveMenuProps) {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" className="w-44">
-        <DropdownMenuLabel>Move to</DropdownMenuLabel>
-        {targets.map((target) => (
-          <DropdownMenuItem key={target.id} onSelect={() => onMove(target.id)}>
-            {target.label}
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Move to</DropdownMenuLabel>
+          {targets.map((target) => (
+            <DropdownMenuItem key={target.id} onSelect={() => onMove(target.id)}>
+              {target.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

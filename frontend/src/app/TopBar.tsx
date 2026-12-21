@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectLabel,
   SelectSeparator,
@@ -51,12 +52,16 @@ export function TopBar({
           <SelectValue placeholder="No projects" />
         </SelectTrigger>
         <SelectContent className="w-56">
-          {projects.length > 0 ? <SelectLabel>Projects</SelectLabel> : null}
-          {projects.map((project) => (
-            <SelectItem key={project.id} value={project.id}>
-              {project.name}
-            </SelectItem>
-          ))}
+          {projects.length > 0 ? (
+            <SelectGroup>
+              <SelectLabel>Projects</SelectLabel>
+              {projects.map((project) => (
+                <SelectItem key={project.id} value={project.id}>
+                  {project.name}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          ) : null}
           {projects.length > 0 ? <SelectSeparator /> : null}
           <SelectItem value="__new__" className="text-ink-secondary">
             New project…
