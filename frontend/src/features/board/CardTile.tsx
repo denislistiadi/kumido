@@ -34,7 +34,9 @@ export function CardTile({
 }: CardTileProps) {
   const status = deriveCardStatus(card, column);
   const role = activeRole(card, column);
-  const canMove = targetColumns.length > 0 && !card.is_blocked;
+  // Blocked cards stay movable as long as their column exposes manual
+  // recovery transitions (e.g. blocked -> backlog/coding/qa_review).
+  const canMove = targetColumns.length > 0;
 
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
     id: card.id,
