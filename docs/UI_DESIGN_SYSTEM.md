@@ -87,7 +87,7 @@ Gunakan token CSS berikut sebagai satu-satunya sumber warna (diikat ke konfigura
   - Dilarang `rounded-2xl` / `rounded-3xl` untuk elemen kerja atau tombol berbentuk kapsul besar (`rounded-full`) untuk aksi utama.
 
 ### Anatomi Kanban Board & Kartu
-- **Top Bar Ringkas (`56px`):** Hanya memuat logo teks **Kumido**, *project switcher* (`Select` Radix), tombol `+ New Card`, dan status autentikasi/logout. Tanpa *hero banner*, ucapan *"Welcome back!"*, atau statistik KPI palsu di atas papan.
+- **Top Bar Ringkas (`56px`):** Hanya memuat logo teks **Kumido**, *project switcher* (`Select` Radix), tombol `+ New Card`, tombol `Plan Feature`, dan status autentikasi/logout. Tanpa *hero banner*, ucapan *"Welcome back!"*, atau statistik KPI palsu di atas papan.
 - **Kolom Konsisten:** Lebar kolom `310px–320px`, header memuat label kolom, counter monospace `tabular-nums`, dan indikator mode/agent yang halus. Empty state kolom tenang tanpa ilustrasi dekoratif.
 - **Kartu Padat & Jelas (Maks. 3 Baris Informasi):**
   1. Baris atas: Kode `KMD-12` (monospace) di kiri + indikator status ringkas di kanan (`RUNNING`, `BLOCKED`, `READY`).
@@ -98,6 +98,13 @@ Gunakan token CSS berikut sebagai satu-satunya sumber warna (diikat ke konfigura
 ### Wide Side Drawer (`680px–780px` pada Desktop)
 - **Sticky Header:** Menampilkan kode `KMD-12`, badge status, chip branch monospace yang dapat diklik untuk menyalin nama branch (dengan Tooltip dan toast `sonner`), judul kartu, serta aksi kontekstual sesuai status. Saat `RUNNING`, tampil **Stop Run** (`--status-fail-fg`). Pada kolom approval manual, tampil dua aksi berdampingan: **Approve (Keep Branch)** (`variant="secondary"`) dan **Approve & Merge** (`variant="default"` / `--accent-primary`), masing-masing menampilkan indikator pending hanya pada mode yang sedang diproses. Error `409` (misalnya working tree `default_branch` kotor) wajib ditampilkan di `Alert` dalam drawer sekaligus toast, dengan teks dari `detail` API.
 - **Tab Bar Berbasis Garis Bawah:** 4 tab sejajar (`Brief`, `Live Log`, `Git Diff`, `Handoff`) dengan garis bawah `2px solid var(--accent-primary)` pada tab aktif—bukan tombol kotak berlatar warna-warni. Toolbar `Git Diff` juga menampilkan chip branch click-to-copy dengan kontras token terminal (`--term-muted` / `--term-text`).
+
+### AI Planner Dialog (`Plan Feature`)
+- Tombol **Plan Feature** di Top Bar membuka `Dialog` shadcn/Radix dengan dua area: daftar plan project (status badge, ringkasan prompt, plan terpilih disimpan di query `?plan=<id>`) dan workspace detail plan.
+- Form prompt memakai `Textarea` + `Label`; plan `DRAFTING` menampilkan live log terminal `PlanLogView` yang mengikuti SSE dan berhenti saat status terminal. Plan `FAILED` menampilkan pesan error, log tersimpan, dan tombol **Retry**.
+- Saat `READY_FOR_REVIEW`, draft cards ditampilkan padat dan dapat diedit judul/brief/acceptance criteria/target files, diurutkan, dipilih, ditambah, atau dihapus memakai primitif `Input`, `Textarea`, `Checkbox`, `Button`, dan `Label`; area gulir memakai kontainer `scroll-slim` yang sudah ada. Semua edit draft yang belum tersimpan di-PATCH otomatis sebelum approve atau revise.
+- Aksi utama: **Add N Cards** (`variant="default"`, hanya aktif bila minimal satu draft terpilih) menginvalidasi query kartu board dan daftar plan setelah sukses; **Revise** mengirim feedback; **Discard** membuang plan tanpa membuat kartu (tombol nonaktif saat aksi berjalan).
+- Badge status dan seluruh angka/ID plan memakai token semantik muted serta font monospace `tabular-nums`; dilarang menambah overlay, select, atau dropdown di luar `components/ui/`.
 
 ### Create Project Modal — Local Folder Picker
 - Modal memakai `Dialog` shadcn/Radix dengan daftar folder di dalam `ScrollArea` (tinggi tetap, baris padat) dan tombol ikon refresh (`RefreshCw`) di kanan label **Project folder**.
@@ -151,4 +158,5 @@ Sebelum menyelesaikan task UI apa pun, pastikan:
 - [ ] Seluruh kontrol interaktif/overlay berasal dari primitif shadcn/Radix di `frontend/src/components/ui/`; tidak ada modal/drawer/select/dropdown hand-rolled.
 - [ ] Folder picker menampilkan badge status Git yang benar, aksi `Init Git`/`Init Commit` satu klik, empty state `PROJECTS_ROOT`, dan header drawer menampilkan branch click-to-copy serta dua aksi approval yang jelas.
 - [ ] Drag-and-drop Kanban memakai `@dnd-kit/core` tanpa atribut HTML5 drag bawaan dan tanpa `@dnd-kit/sortable`.
+- [ ] AI Planner memakai `Dialog`/`Checkbox`/`Input`/`Textarea` Radix, auto-PATCH draft sebelum approve/revise, dan menutup SSE saat status terminal.
 - [ ] Tampilan tetap rapi di layar desktop lebar tanpa *horizontal overflow* di luar area scroll Kanban.

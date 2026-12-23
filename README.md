@@ -5,9 +5,11 @@ Kumido is a Kanban-based task orchestration platform that delegates cards to AI 
 ## How It Works
 
 1. Register a local folder from `PROJECTS_ROOT` (use the one-click **Init Git** / **Init Commit** actions when needed).
-2. Moving a card to an agent column creates an isolated worktree in `/workspaces/<slug>/worktrees/<card-key>` on local branch `kumido/<card-key>` (for example `kumido/kmd-1`).
-3. The worker runs the configured agent roles (coder and QA) through `opencode run`, records logs, diffs, handoffs, and audit events, and loops QA failures up to `max_retries`.
-4. A human approves a card from `ready_to_approve` to `done` either with **Approve (Keep Branch)** (worktree removed, branch kept) or **Approve & Merge** (branch merged into `default_branch`; dirty or conflicting merges return HTTP `409`).
+2. Open **Plan Feature** in the top bar and enter a feature prompt. The worker runs the `planner` role in a detached read-only worktree on `default_branch`; it inspects the repository and writes draft cards to `.kumido/plan.json`. Review and edit drafts, reorder or select them, request revisions with feedback, or retry a failed plan.
+3. **Add N Cards** creates the selected drafts in the workflow's initial column as sequential `KMD-*` cards linked to the plan by `plan_id`, all in one transaction. Unwanted plans can be discarded.
+4. Moving a card to an agent column creates an isolated worktree in `/workspaces/<slug>/worktrees/<card-key>` on local branch `kumido/<card-key>` (for example `kumido/kmd-1`).
+5. The worker runs the configured agent roles (coder and QA) through `opencode run`, records logs, diffs, handoffs, and audit events, and loops QA failures up to `max_retries`.
+6. A human approves a card from `ready_to_approve` to `done` either with **Approve (Keep Branch)** (worktree removed, branch kept) or **Approve & Merge** (branch merged into `default_branch`; dirty or conflicting merges return HTTP `409`).
 
 ## Stack
 
@@ -16,6 +18,7 @@ Kumido is a Kanban-based task orchestration platform that delegates cards to AI 
 - Redis 7, ARQ worker, `psutil`, `structlog`
 - Git worktrees, OpenCode CLI
 - React, Vite, TypeScript, Tailwind CSS, Radix/shadcn UI, `@dnd-kit/core`
+- AI Planner with SSE live logs and human review/approval
 - Docker Compose, Caddy 2
 
 ## Quick Start
@@ -53,7 +56,7 @@ Open `http://localhost`, log in with `ADMIN_EMAIL`, and create a project from a 
 ## Configuration
 
 - `configs/workflows/engineering.yaml` — columns, manual/agent modes, `on_pass`/`on_fail`/`on_needs_human`/`on_error` transitions, and `max_retries`.
-- `configs/agents.yaml` — agent role registry (roles, models, timeouts, prompt settings) used by the workflow and worker.
+- `configs/agents.yaml` — agent role registry (coder, qa, planner; models, timeouts, prompt settings) used by the workflow and worker.
 
 Both files are loaded at runtime from `CONFIGS_DIR` (default `configs`); adding columns or roles does not require core code changes.
 
@@ -81,8 +84,8 @@ npm run build
 
 ## Documentation
 
-- `docs/SPEC.md` — architecture, data model, workflow, handoff contract, local project and approval behavior
+- `docs/SPEC.md` — architecture, data model, workflow, handoff contract, planner, local project and approval behavior
 - `docs/TASKS.md` — implementation checklist and notes
 - `docs/CODING_STANDARDS.md` — backend/frontend architecture and coding rules
-- `docs/UI_DESIGN_SYSTEM.md` — palette tokens, typography, drawer, folder picker, and component rules
+- `docs/UI_DESIGN_SYSTEM.md` — palette tokens, typography, drawer, planner, folder picker, and component rules
 - `docs/COMMIT_CONVENTION.md` — Conventional Commits format and allowed scopes
