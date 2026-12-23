@@ -1,9 +1,12 @@
 """Explicit mapping between ORM models and pure domain entities."""
 
+from uuid import UUID
+
 from src.domain.entities.agent_run import AgentRun, AgentRunStatus
 from src.domain.entities.audit_event import AuditEvent
 from src.domain.entities.card import Card
 from src.domain.entities.handoff_report import HandoffReport
+from src.domain.entities.plan import Plan, PlanDraftCard, PlanStatus
 from src.domain.entities.project import Project
 from src.domain.handoff import HandoffPayload, Verdict
 from src.infrastructure.db.models import (
@@ -11,6 +14,7 @@ from src.infrastructure.db.models import (
     AuditEventModel,
     CardModel,
     HandoffReportModel,
+    PlanModel,
     ProjectModel,
 )
 
@@ -54,6 +58,7 @@ def card_to_domain(model: CardModel) -> Card:
         worktree_path=model.worktree_path,
         retry_count=model.retry_count,
         is_blocked=model.is_blocked,
+        plan_id=model.plan_id,
         created_at=model.created_at,
         updated_at=model.updated_at,
     )
@@ -71,6 +76,74 @@ def apply_card(entity: Card, model: CardModel) -> None:
     model.worktree_path = entity.worktree_path
     model.retry_count = entity.retry_count
     model.is_blocked = entity.is_blocked
+    model.plan_id = entity.plan_id
+    if entity.created_at is not None:
+        model.created_at = entity.created_at
+
+
+def plan_draft_to_json(card: PlanDraftCard) -> dict[str, object]:
+    return {
+        "id": str(card.id),
+        "title": card.title,
+        "brief": card.brief,
+        "acceptance_criteria": list(card.acceptance_criteria),
+        "target_files": list(card.target_files),
+        "selected": card.selected,
+        "order": card.order,
+    }
+
+
+def _string_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item) for item in value]
+
+
+def plan_draft_from_json(raw: dict[str, object]) -> PlanDraftCard:
+    raw_id = raw.get("id")
+    if not isinstance(raw_id, str):
+        raise ValueError(f"Draft card id must be a string: {raw_id!r}")
+    raw_order = raw.get("order", 1)
+    order = raw_order if isinstance(raw_order, int) else 1
+    return PlanDraftCard(
+        id=UUID(raw_id),
+        title=str(raw.get("title", "")),
+        brief=str(raw.get("brief", "")),
+        acceptance_criteria=_string_list(raw.get("acceptance_criteria", [])),
+        target_files=_string_list(raw.get("target_files", [])),
+        selected=bool(raw.get("selected", True)),
+        order=order,
+    )
+
+
+def plan_to_domain(model: PlanModel) -> Plan:
+    return Plan(
+        id=model.id,
+        project_id=model.project_id,
+        prompt=model.prompt,
+        status=PlanStatus(model.status),
+        summary=model.summary,
+        draft_cards=[plan_draft_from_json(item) for item in model.draft_cards],
+        revision_count=model.revision_count,
+        feedback_history=list(model.feedback_history),
+        log_text=model.log_text,
+        error_message=model.error_message,
+        created_at=model.created_at,
+        updated_at=model.updated_at,
+    )
+
+
+def apply_plan(entity: Plan, model: PlanModel) -> None:
+    model.id = entity.id
+    model.project_id = entity.project_id
+    model.prompt = entity.prompt
+    model.status = entity.status.value
+    model.summary = entity.summary
+    model.draft_cards = [plan_draft_to_json(card) for card in entity.draft_cards]
+    model.revision_count = entity.revision_count
+    model.feedback_history = list(entity.feedback_history)
+    model.log_text = entity.log_text
+    model.error_message = entity.error_message
 
 
 def agent_run_to_domain(model: AgentRunModel) -> AgentRun:

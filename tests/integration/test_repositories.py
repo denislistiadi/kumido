@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -9,20 +10,27 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.application import ApprovePlanUseCase
 from src.domain.entities.agent_run import AgentRun, AgentRunStatus
 from src.domain.entities.audit_event import AuditEvent
 from src.domain.entities.card import Card
 from src.domain.entities.handoff_report import HandoffReport
+from src.domain.entities.plan import Plan, PlanDraftCard, PlanStatus
 from src.domain.entities.project import Project
-from src.domain.errors import ProjectNotFoundError
+from src.domain.errors import PlanStateError, ProjectNotFoundError
 from src.domain.handoff import HandoffFinding, HandoffPayload, Verdict
+from src.domain.state_machine import WorkflowStateMachine
+from src.infrastructure.config_loader import YAMLConfigLoader
 from src.infrastructure.db.repositories import (
     SqlAgentRunRepository,
     SqlAuditEventRepository,
     SqlCardRepository,
     SqlHandoffReportRepository,
+    SqlPlanRepository,
     SqlProjectRepository,
 )
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 async def _create_project(session: AsyncSession, slug: str = "kumido") -> Project:
@@ -381,3 +389,206 @@ async def test_concurrent_card_code_allocation_is_unique(
     assert stored_project.next_card_seq == 9
     assert len(stored_cards) == 8
     assert {card.code for card in stored_cards} == set(expected)
+
+
+async def test_plan_repository_round_trip_card_provenance_and_listing(
+    session: AsyncSession,
+) -> None:
+    project = await _create_project(session)
+    other_project = await _create_project(session, slug="other")
+    plans = SqlPlanRepository(session)
+    first_draft_id = uuid4()
+    plan = await plans.save(
+        Plan(
+            id=uuid4(),
+            project_id=project.id,
+            prompt="Add CSV export to the reporting endpoint.",
+        )
+    )
+    await session.commit()
+    assert plan.status is PlanStatus.DRAFTING
+    assert plan.summary == ""
+    assert plan.draft_cards == []
+    assert plan.revision_count == 0
+    assert plan.feedback_history == []
+    assert plan.log_text == ""
+    assert plan.error_message is None
+    assert plan.created_at is not None
+    assert plan.updated_at is not None
+
+    plan.status = PlanStatus.READY_FOR_REVIEW
+    plan.summary = "Use a CSV serializer and update the export route."
+    plan.draft_cards = [
+        PlanDraftCard(
+            id=first_draft_id,
+            title="Render CSV",
+            brief="Write report rows as CSV.",
+            acceptance_criteria=["Header row present"],
+            target_files=["src/export.py"],
+            selected=True,
+            order=1,
+        ),
+        PlanDraftCard(
+            id=uuid4(),
+            title="Skip task",
+            brief="Not selected.",
+            selected=False,
+            order=2,
+        ),
+    ]
+    plan.revision_count = 1
+    plan.feedback_history = ["Split API and UI work."]
+    plan.log_text = "read files\nvalidated plan\n"
+    updated = await plans.save(plan)
+    await session.commit()
+
+    loaded = await plans.get_by_id(plan.id)
+    assert loaded is not None
+    assert loaded.status is PlanStatus.READY_FOR_REVIEW
+    assert loaded.summary == "Use a CSV serializer and update the export route."
+    assert [draft.id for draft in loaded.draft_cards] == [
+        first_draft_id,
+        loaded.draft_cards[1].id,
+    ]
+    assert loaded.draft_cards[0].title == "Render CSV"
+    assert loaded.draft_cards[0].acceptance_criteria == ["Header row present"]
+    assert loaded.draft_cards[0].target_files == ["src/export.py"]
+    assert loaded.draft_cards[0].selected is True
+    assert loaded.draft_cards[1].selected is False
+    assert loaded.revision_count == 1
+    assert loaded.feedback_history == ["Split API and UI work."]
+    assert loaded.log_text == "read files\nvalidated plan\n"
+    assert updated.updated_at is not None
+
+    failed = await plans.save(
+        Plan(
+            id=uuid4(),
+            project_id=project.id,
+            prompt="Retryable plan.",
+            status=PlanStatus.FAILED,
+            error_message="Planner timed out",
+        )
+    )
+    foreign = await plans.save(
+        Plan(
+            id=uuid4(),
+            project_id=other_project.id,
+            prompt="Other project plan.",
+        )
+    )
+    await session.commit()
+
+    listed = await plans.list_by_project(project.id)
+    assert {item.id for item in listed} == {plan.id, failed.id}
+    assert foreign.id not in {item.id for item in listed}
+    assert [item.id for item in listed] == [
+        item.id
+        for item in sorted(
+            listed,
+            key=lambda item: (item.created_at, item.id),
+            reverse=True,
+        )
+    ]
+
+    cards = SqlCardRepository(session)
+    card = await cards.save(
+        Card(
+            id=uuid4(),
+            project_id=project.id,
+            code="KMD-1",
+            title="Render CSV",
+            brief="Write report rows as CSV.",
+            acceptance_criteria=["Header row present"],
+            column_id="backlog",
+            plan_id=plan.id,
+        )
+    )
+    await session.commit()
+    reloaded_card = await cards.get_by_id(card.id)
+    assert reloaded_card is not None
+    assert reloaded_card.plan_id == plan.id
+
+    await session.execute(
+        text("DELETE FROM plans WHERE id = :plan_id"),
+        {"plan_id": plan.id},
+    )
+    await session.commit()
+    session.expire_all()
+    orphaned_card = await cards.get_by_id(card.id)
+    assert orphaned_card is not None
+    assert orphaned_card.plan_id is None
+
+
+async def test_concurrent_plan_approval_creates_cards_once(
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    project = await _create_project(session)
+    plan = await SqlPlanRepository(session).save(
+        Plan(
+            id=uuid4(),
+            project_id=project.id,
+            prompt="Add CSV export.",
+            status=PlanStatus.READY_FOR_REVIEW,
+            summary="Create two backlog cards.",
+            draft_cards=[
+                PlanDraftCard(
+                    id=uuid4(),
+                    title="First task",
+                    brief="First brief.",
+                    order=1,
+                ),
+                PlanDraftCard(
+                    id=uuid4(),
+                    title="Second task",
+                    brief="Second brief.",
+                    order=2,
+                ),
+            ],
+        )
+    )
+    await session.commit()
+    workflow = YAMLConfigLoader(ROOT / "configs").load_workflow(project.workflow_name)
+    machine = WorkflowStateMachine(workflow)
+
+    async def approve() -> str:
+        async with session_factory() as worker_session:
+            projects = SqlProjectRepository(worker_session)
+            plans = SqlPlanRepository(worker_session)
+            loaded_project = await projects.get_by_id(project.id)
+            assert loaded_project is not None
+            loaded_plan = await plans.get_by_id(plan.id)
+            assert loaded_plan is not None
+            use_case = ApprovePlanUseCase(
+                plans,
+                SqlCardRepository(worker_session),
+                SqlAuditEventRepository(worker_session),
+                machine,
+            )
+            try:
+                await use_case.execute(loaded_plan.id, loaded_project)
+                await worker_session.commit()
+                return "approved"
+            except PlanStateError:
+                await worker_session.rollback()
+                return "conflict"
+
+    outcomes = await asyncio.gather(approve(), approve())
+    assert sorted(outcomes) == ["approved", "conflict"]
+
+    async with session_factory() as verification_session:
+        stored_plan = await SqlPlanRepository(verification_session).get_by_id(plan.id)
+        stored_project = await SqlProjectRepository(verification_session).get_by_id(
+            project.id
+        )
+        stored_cards = await SqlCardRepository(verification_session).list_by_project(
+            project.id
+        )
+
+    assert stored_plan is not None
+    assert stored_plan.status is PlanStatus.APPROVED
+    assert stored_project is not None
+    assert stored_project.next_card_seq == 3
+    assert [card.code for card in stored_cards] == ["KMD-1", "KMD-2"]
+    assert [card.title for card in stored_cards] == ["First task", "Second task"]
+    assert all(card.plan_id == plan.id for card in stored_cards)

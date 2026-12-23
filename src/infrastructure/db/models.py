@@ -64,6 +64,52 @@ class ProjectModel(Base):
     )
 
 
+class PlanModel(Base):
+    """ORM model for the `plans` table."""
+
+    __tablename__ = "plans"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('DRAFTING', 'READY_FOR_REVIEW', 'APPROVED', 'FAILED', 'DISCARDED')",
+            name="ck_plans_status",
+        ),
+        Index("ix_plans_project_id_created_at", "project_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    project_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "projects.id",
+            ondelete="CASCADE",
+            name="fk_plans_project_id_projects",
+        ),
+        nullable=False,
+    )
+    prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default=text("'DRAFTING'")
+    )
+    summary: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    draft_cards: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    revision_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    feedback_history: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    log_text: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
 class CardModel(Base):
     """ORM model for the `cards` table."""
 
@@ -71,6 +117,7 @@ class CardModel(Base):
     __table_args__ = (
         UniqueConstraint("project_id", "code", name="uq_cards_project_id_code"),
         Index("ix_cards_project_id_column_id", "project_id", "column_id"),
+        Index("ix_cards_plan_id", "plan_id"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -91,6 +138,11 @@ class CardModel(Base):
     retry_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     is_blocked: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
+    )
+    plan_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("plans.id", ondelete="SET NULL", name="fk_cards_plan_id_plans"),
+        nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

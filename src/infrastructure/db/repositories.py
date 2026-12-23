@@ -9,6 +9,7 @@ from src.domain.entities.agent_run import AgentRun, AgentRunStatus
 from src.domain.entities.audit_event import AuditEvent
 from src.domain.entities.card import Card, format_card_code
 from src.domain.entities.handoff_report import HandoffReport
+from src.domain.entities.plan import Plan
 from src.domain.entities.project import Project
 from src.domain.errors import ProjectNotFoundError
 from src.infrastructure.db.mappers import (
@@ -17,10 +18,12 @@ from src.infrastructure.db.mappers import (
     apply_audit_event,
     apply_card,
     apply_handoff_report,
+    apply_plan,
     apply_project,
     audit_event_to_domain,
     card_to_domain,
     handoff_report_to_domain,
+    plan_to_domain,
     project_to_domain,
 )
 from src.infrastructure.db.models import (
@@ -28,6 +31,7 @@ from src.infrastructure.db.models import (
     AuditEventModel,
     CardModel,
     HandoffReportModel,
+    PlanModel,
     ProjectModel,
 )
 
@@ -84,6 +88,7 @@ class SqlCardRepository:
             select(ProjectModel)
             .where(ProjectModel.id == project_id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if project is None:
             raise ProjectNotFoundError(project_id)
@@ -109,6 +114,44 @@ class SqlCardRepository:
             .order_by(CardModel.created_at.asc(), CardModel.id.asc())
         )
         return [card_to_domain(model) for model in models.all()]
+
+
+class SqlPlanRepository:
+    """PostgreSQL implementation of `PlanRepository`."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_by_id(self, plan_id: UUID) -> Plan | None:
+        model = await self._session.get(PlanModel, plan_id)
+        return None if model is None else plan_to_domain(model)
+
+    async def get_for_update(self, plan_id: UUID) -> Plan | None:
+        model = await self._session.scalar(
+            select(PlanModel)
+            .where(PlanModel.id == plan_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return None if model is None else plan_to_domain(model)
+
+    async def save(self, plan: Plan) -> Plan:
+        model = await self._session.get(PlanModel, plan.id)
+        if model is None:
+            model = PlanModel(id=plan.id)
+            self._session.add(model)
+        apply_plan(plan, model)
+        await self._session.flush()
+        await self._session.refresh(model)
+        return plan_to_domain(model)
+
+    async def list_by_project(self, project_id: UUID) -> list[Plan]:
+        models = await self._session.scalars(
+            select(PlanModel)
+            .where(PlanModel.project_id == project_id)
+            .order_by(PlanModel.created_at.desc(), PlanModel.id.desc())
+        )
+        return [plan_to_domain(model) for model in models.all()]
 
 
 class SqlAgentRunRepository:
