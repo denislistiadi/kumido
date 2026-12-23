@@ -9,6 +9,7 @@ from src.interfaces.api.auth import router as auth_router
 from src.interfaces.api.cards import router as cards_router
 from src.interfaces.api.deps import lifespan
 from src.interfaces.api.errors import register_exception_handlers
+from src.interfaces.api.plans import router as plans_router
 from src.interfaces.api.projects import router as projects_router
 from src.interfaces.api.runs import router as runs_router
 
@@ -35,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(projects_router)
     app.include_router(cards_router)
     app.include_router(runs_router)
+    app.include_router(plans_router)
 
     @app.get("/health")
     async def health() -> dict[str, str]:

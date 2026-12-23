@@ -10,6 +10,7 @@ from src.domain.approval import ApproveMode
 from src.domain.entities.agent_run import AgentRun, AgentRunStatus
 from src.domain.entities.card import Card
 from src.domain.entities.handoff_report import HandoffReport
+from src.domain.entities.plan import Plan, PlanDraftCard, PlanStatus
 from src.domain.entities.project import Project
 from src.domain.handoff import HandoffPayload, Verdict
 from src.domain.ports.project_directories import ProjectDirectoryInfo
@@ -127,6 +128,7 @@ class CardResponse(BaseModel):
     worktree_path: str | None
     retry_count: int
     is_blocked: bool
+    plan_id: UUID | None
     created_at: datetime | None
     updated_at: datetime | None
 
@@ -172,6 +174,65 @@ class HandoffReportResponse(BaseModel):
     verdict: Verdict
     payload: HandoffPayload
     created_at: datetime | None
+
+
+class CreatePlanRequest(BaseModel):
+    """Feature or problem description sent to the AI planner."""
+
+    prompt: str = Field(min_length=1)
+
+
+class PlanDraftCardInput(BaseModel):
+    """Editable draft task supplied when saving a reviewed plan."""
+
+    id: UUID | None = None
+    title: str = Field(min_length=1)
+    brief: str = Field(min_length=1)
+    acceptance_criteria: list[str] = Field(default_factory=list)
+    target_files: list[str] = Field(default_factory=list)
+    selected: bool = True
+    order: int = Field(default=1, ge=1)
+
+
+class PlanDraftCardResponse(BaseModel):
+    """One draft task stored on a plan."""
+
+    id: UUID
+    title: str
+    brief: str
+    acceptance_criteria: list[str]
+    target_files: list[str]
+    selected: bool
+    order: int
+
+
+class PatchPlanRequest(BaseModel):
+    """Replacement draft card list for a plan in READY_FOR_REVIEW."""
+
+    draft_cards: list[PlanDraftCardInput]
+
+
+class RevisePlanRequest(BaseModel):
+    """Optional human feedback for a planner revision or failure retry."""
+
+    feedback: str | None = None
+
+
+class PlanResponse(BaseModel):
+    """AI planner plan with editable drafts and live log snapshot."""
+
+    id: UUID
+    project_id: UUID
+    prompt: str
+    status: PlanStatus
+    summary: str
+    draft_cards: list[PlanDraftCardResponse]
+    revision_count: int
+    feedback_history: list[str]
+    log_text: str
+    error_message: str | None
+    created_at: datetime | None
+    updated_at: datetime | None
 
 
 class CardSummaryResponse(CardResponse):
@@ -267,6 +328,7 @@ def card_response(card: Card) -> CardResponse:
         worktree_path=card.worktree_path,
         retry_count=card.retry_count,
         is_blocked=card.is_blocked,
+        plan_id=card.plan_id,
         created_at=card.created_at,
         updated_at=card.updated_at,
     )
@@ -337,6 +399,35 @@ def card_detail_response(
         **summary.model_dump(),
         runs=[run_response(run) for run in runs],
         handoffs=[handoff_response(report) for report in handoffs],
+    )
+
+
+def plan_draft_response(card: PlanDraftCard) -> PlanDraftCardResponse:
+    return PlanDraftCardResponse(
+        id=card.id,
+        title=card.title,
+        brief=card.brief,
+        acceptance_criteria=list(card.acceptance_criteria),
+        target_files=list(card.target_files),
+        selected=card.selected,
+        order=card.order,
+    )
+
+
+def plan_response(plan: Plan) -> PlanResponse:
+    return PlanResponse(
+        id=plan.id,
+        project_id=plan.project_id,
+        prompt=plan.prompt,
+        status=plan.status,
+        summary=plan.summary,
+        draft_cards=[plan_draft_response(card) for card in plan.draft_cards],
+        revision_count=plan.revision_count,
+        feedback_history=list(plan.feedback_history),
+        log_text=plan.log_text,
+        error_message=plan.error_message,
+        created_at=plan.created_at,
+        updated_at=plan.updated_at,
     )
 
 

@@ -15,6 +15,9 @@ from src.domain.errors import (
     InvalidInputError,
     InvalidProjectDirectoryError,
     InvalidTransitionError,
+    PlanNotFoundError,
+    PlanSelectionError,
+    PlanStateError,
     ProjectNotFoundError,
     RunNotCancellableError,
     RunNotFoundError,
@@ -32,7 +35,7 @@ def _log_domain_error(request: Request, exc: Exception, status_code: int) -> Non
         "method": request.method,
         "path": request.url.path,
     }
-    for attribute in ("project_id", "card_id", "run_id"):
+    for attribute in ("project_id", "card_id", "run_id", "plan_id"):
         value = getattr(exc, attribute, None)
         if value is not None:
             context[attribute] = str(value)
@@ -56,6 +59,9 @@ def register_exception_handlers(app: FastAPI) -> None:
         ProjectNotFoundError: status.HTTP_404_NOT_FOUND,
         CardNotFoundError: status.HTTP_404_NOT_FOUND,
         RunNotFoundError: status.HTTP_404_NOT_FOUND,
+        PlanNotFoundError: status.HTTP_404_NOT_FOUND,
+        PlanStateError: status.HTTP_409_CONFLICT,
+        PlanSelectionError: status.HTTP_400_BAD_REQUEST,
         InvalidTransitionError: status.HTTP_409_CONFLICT,
         CardBlockedError: status.HTTP_409_CONFLICT,
         RunNotCancellableError: status.HTTP_409_CONFLICT,

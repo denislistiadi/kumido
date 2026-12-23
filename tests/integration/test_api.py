@@ -23,6 +23,7 @@ from src.config import Settings, get_settings
 from src.domain.entities.agent_run import AgentRun, AgentRunStatus
 from src.domain.entities.card import Card
 from src.domain.entities.handoff_report import HandoffReport
+from src.domain.entities.plan import Plan, PlanDraftCard, PlanStatus
 from src.domain.entities.project import Project
 from src.domain.handoff import HandoffPayload, Verdict
 from src.infrastructure.db.repositories import (
@@ -30,6 +31,7 @@ from src.infrastructure.db.repositories import (
     SqlAuditEventRepository,
     SqlCardRepository,
     SqlHandoffReportRepository,
+    SqlPlanRepository,
     SqlProjectRepository,
 )
 from src.infrastructure.git.worktree_manager import GitWorktreeManager
@@ -37,6 +39,7 @@ from src.infrastructure.queue.arq_queue import (
     LOG_STREAM_EOF,
     control_channel,
     log_channel,
+    plan_log_channel,
 )
 from src.interfaces.api.main import create_app
 
@@ -210,6 +213,38 @@ async def _seed_run(
     return saved
 
 
+async def _seed_plan(
+    session_factory: async_sessionmaker[AsyncSession],
+    project_id: UUID,
+    *,
+    prompt: str = "Add CSV export.",
+    status: PlanStatus = PlanStatus.DRAFTING,
+    summary: str = "",
+    draft_cards: list[PlanDraftCard] | None = None,
+    revision_count: int = 0,
+    feedback_history: list[str] | None = None,
+    log_text: str = "",
+    error_message: str | None = None,
+) -> Plan:
+    async with session_factory() as session:
+        saved = await SqlPlanRepository(session).save(
+            Plan(
+                id=uuid4(),
+                project_id=project_id,
+                prompt=prompt,
+                status=status,
+                summary=summary,
+                draft_cards=list(draft_cards or []),
+                revision_count=revision_count,
+                feedback_history=list(feedback_history or []),
+                log_text=log_text,
+                error_message=error_message,
+            )
+        )
+        await session.commit()
+    return saved
+
+
 async def _wait_until[T](
     probe: Callable[[], Awaitable[T | None]],
     *,
@@ -270,6 +305,14 @@ def _parse_sse(body: str) -> list[tuple[str | None, str]]:
         ("POST", f"/api/cards/{uuid4()}/approve", None),
         ("POST", f"/api/runs/{uuid4()}/cancel", None),
         ("GET", f"/api/runs/{uuid4()}/stream", None),
+        ("GET", f"/api/projects/{uuid4()}/plans", None),
+        ("POST", f"/api/projects/{uuid4()}/plans", {"prompt": "Add CSV export"}),
+        ("GET", f"/api/plans/{uuid4()}", None),
+        ("GET", f"/api/plans/{uuid4()}/events", None),
+        ("PATCH", f"/api/plans/{uuid4()}", {"draft_cards": []}),
+        ("POST", f"/api/plans/{uuid4()}/revise", {"feedback": "Change"}),
+        ("POST", f"/api/plans/{uuid4()}/approve", None),
+        ("POST", f"/api/plans/{uuid4()}/discard", None),
     ],
 )
 async def test_business_endpoints_require_admin(
@@ -726,6 +769,22 @@ async def test_not_found_and_validation_error_mappings(
     ).status_code == 404
     assert (await client.post(f"/api/runs/{missing_id}/cancel")).status_code == 404
     assert (await client.get(f"/api/runs/{missing_id}/stream")).status_code == 404
+    assert (await client.get(f"/api/plans/{missing_id}")).status_code == 404
+    assert (await client.get(f"/api/plans/{missing_id}/events")).status_code == 404
+    assert (
+        await client.patch(
+            f"/api/plans/{missing_id}",
+            json={"draft_cards": []},
+        )
+    ).status_code == 404
+    assert (
+        await client.post(
+            f"/api/plans/{missing_id}/revise",
+            json={"feedback": "Change course"},
+        )
+    ).status_code == 404
+    assert (await client.post(f"/api/plans/{missing_id}/approve")).status_code == 404
+    assert (await client.post(f"/api/plans/{missing_id}/discard")).status_code == 404
     assert (
         await client.post(
             "/api/projects",
@@ -967,12 +1026,23 @@ async def test_openapi_schema_documents_all_api_endpoints(
         "/api/cards/{card_id}/approve",
         "/api/runs/{run_id}/cancel",
         "/api/runs/{run_id}/stream",
+        "/api/projects/{project_id}/plans",
+        "/api/plans/{plan_id}",
+        "/api/plans/{plan_id}/events",
+        "/api/plans/{plan_id}/revise",
+        "/api/plans/{plan_id}/approve",
+        "/api/plans/{plan_id}/discard",
     }
     assert expected_paths <= set(paths)
     assert {"get", "post"} <= set(paths["/api/projects"])
     assert {"post"} <= set(paths["/api/cards"])
     assert "get" in paths["/api/cards/{card_id}"]
     assert "get" in paths["/api/runs/{run_id}/stream"]
+    assert {"get", "post"} <= set(paths["/api/projects/{project_id}/plans"])
+    assert {"get", "patch"} <= set(paths["/api/plans/{plan_id}"])
+    assert "post" in paths["/api/plans/{plan_id}/revise"]
+    assert "post" in paths["/api/plans/{plan_id}/approve"]
+    assert "post" in paths["/api/plans/{plan_id}/discard"]
 
     cards_get = paths["/api/cards"]["get"]
     list_parameters = {parameter["name"]: parameter for parameter in cards_get["parameters"]}
@@ -981,6 +1051,8 @@ async def test_openapi_schema_documents_all_api_endpoints(
 
     stream_get = paths["/api/runs/{run_id}/stream"]["get"]
     assert "text/event-stream" in stream_get["responses"]["200"]["content"]
+    plan_stream_get = paths["/api/plans/{plan_id}/events"]["get"]
+    assert "text/event-stream" in plan_stream_get["responses"]["200"]["content"]
 
     schemas = schema["components"]["schemas"]
     for schema_name in (
@@ -990,5 +1062,435 @@ async def test_openapi_schema_documents_all_api_endpoints(
         "CardDiffResponse",
         "AgentRunResponse",
         "CardResponse",
+        "PlanResponse",
+        "PlanDraftCardResponse",
     ):
         assert schema_name in schemas
+
+
+async def test_planner_endpoints_create_edit_revise_approve_and_discard(
+    client: httpx2.AsyncClient,
+    app: FastAPI,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _login(client)
+    project_response = await client.post(
+        "/api/projects",
+        json={
+            "name": "Demo",
+            "slug": "demo",
+            "repo_url": "https://github.com/example/demo.git",
+        },
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["id"]
+
+    assert (
+        await client.post(
+            f"/api/projects/{project_id}/plans",
+            json={"prompt": "   "},
+        )
+    ).status_code == 422
+    assert (
+        await client.post(
+            f"/api/projects/{uuid4()}/plans",
+            json={"prompt": "Add CSV export"},
+        )
+    ).status_code == 404
+    assert (await client.get(f"/api/projects/{uuid4()}/plans")).status_code == 404
+
+    created_response = await client.post(
+        f"/api/projects/{project_id}/plans",
+        json={"prompt": "  Add CSV export  "},
+    )
+    assert created_response.status_code == 201
+    created = created_response.json()
+    plan_id = created["id"]
+    assert created["project_id"] == project_id
+    assert created["prompt"] == "Add CSV export"
+    assert created["status"] == "DRAFTING"
+    assert created["summary"] == ""
+    assert created["draft_cards"] == []
+    assert created["revision_count"] == 0
+    assert created["feedback_history"] == []
+    assert created["log_text"] == ""
+    assert created["error_message"] is None
+    queued = await app.state.api.redis.queued_jobs()
+    assert (
+        sum(
+            job.function == "run_planner" and tuple(job.args) == (plan_id,)
+            for job in queued
+        )
+        == 1
+    )
+
+    listed = await client.get(f"/api/projects/{project_id}/plans")
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()] == [plan_id]
+    fetched = await client.get(f"/api/plans/{plan_id}")
+    assert fetched.status_code == 200
+    assert fetched.json()["status"] == "DRAFTING"
+
+    early_patch = await client.patch(
+        f"/api/plans/{plan_id}",
+        json={"draft_cards": []},
+    )
+    assert early_patch.status_code == 409
+    early_revise = await client.post(
+        f"/api/plans/{plan_id}/revise",
+        json={"feedback": "Change"},
+    )
+    assert early_revise.status_code == 409
+    assert (await client.post(f"/api/plans/{plan_id}/approve")).status_code == 409
+    assert (await client.post(f"/api/plans/{plan_id}/discard")).status_code == 409
+
+    first_id = uuid4()
+    second_id = uuid4()
+    async with session_factory() as session:
+        plans = SqlPlanRepository(session)
+        stored = await plans.get_by_id(UUID(plan_id))
+        assert stored is not None
+        stored.status = PlanStatus.READY_FOR_REVIEW
+        stored.summary = "Generated approach"
+        stored.log_text = "read files\nwrote plan\n"
+        stored.draft_cards = [
+            PlanDraftCard(
+                id=second_id,
+                title="Second",
+                brief="Second brief.",
+                order=2,
+            ),
+            PlanDraftCard(
+                id=first_id,
+                title="First",
+                brief="First brief.",
+                order=1,
+            ),
+        ]
+        await plans.save(stored)
+        await session.commit()
+
+    ready = await client.get(f"/api/plans/{plan_id}")
+    assert ready.status_code == 200
+    ready_body = ready.json()
+    assert ready_body["status"] == "READY_FOR_REVIEW"
+    assert ready_body["summary"] == "Generated approach"
+    assert ready_body["log_text"] == "read files\nwrote plan\n"
+
+    invalid_patch = await client.patch(
+        f"/api/plans/{plan_id}",
+        json={"draft_cards": [{"title": "   ", "brief": "Brief."}]},
+    )
+    assert invalid_patch.status_code == 422
+
+    patched_response = await client.patch(
+        f"/api/plans/{plan_id}",
+        json={
+            "draft_cards": [
+                {
+                    "id": str(second_id),
+                    "title": "  Second edited  ",
+                    "brief": "  Second brief edited.  ",
+                    "acceptance_criteria": ["Zero rows returns header", " "],
+                    "target_files": ["src/export.py", ""],
+                    "selected": True,
+                    "order": 3,
+                },
+                {
+                    "title": "First new",
+                    "brief": "First brief new.",
+                    "acceptance_criteria": ["Endpoint returns 200"],
+                    "target_files": ["src/api.py"],
+                    "selected": False,
+                    "order": 1,
+                },
+                {
+                    "title": "Added third",
+                    "brief": "Added brief.",
+                    "selected": True,
+                    "order": 5,
+                },
+            ]
+        },
+    )
+    assert patched_response.status_code == 200
+    patched = patched_response.json()
+    assert [(card["title"], card["order"]) for card in patched["draft_cards"]] == [
+        ("Second edited", 1),
+        ("First new", 2),
+        ("Added third", 3),
+    ]
+    assert patched["draft_cards"][0]["id"] == str(second_id)
+    assert patched["draft_cards"][0]["brief"] == "Second brief edited."
+    assert patched["draft_cards"][0]["acceptance_criteria"] == [
+        "Zero rows returns header"
+    ]
+    assert patched["draft_cards"][0]["target_files"] == ["src/export.py"]
+    assert patched["draft_cards"][1]["selected"] is False
+    assert UUID(patched["draft_cards"][2]["id"])
+
+    blank_feedback = await client.post(
+        f"/api/plans/{plan_id}/revise",
+        json={"feedback": "   "},
+    )
+    assert blank_feedback.status_code == 422
+
+    revised_response = await client.post(
+        f"/api/plans/{plan_id}/revise",
+        json={"feedback": "  Keep the JSON output unchanged.  "},
+    )
+    assert revised_response.status_code == 200
+    revised = revised_response.json()
+    assert revised["status"] == "DRAFTING"
+    assert revised["revision_count"] == 1
+    assert revised["feedback_history"] == ["Keep the JSON output unchanged."]
+    assert revised["log_text"] == ""
+    assert revised["draft_cards"][0]["title"] == "Second edited"
+    queued = await app.state.api.redis.queued_jobs()
+    assert (
+        sum(
+            job.function == "run_planner" and tuple(job.args) == (plan_id,)
+            for job in queued
+        )
+        == 2
+    )
+    assert (await client.post(f"/api/plans/{plan_id}/approve")).status_code == 409
+
+    async with session_factory() as session:
+        plans = SqlPlanRepository(session)
+        stored = await plans.get_by_id(UUID(plan_id))
+        assert stored is not None
+        stored.status = PlanStatus.READY_FOR_REVIEW
+        stored.summary = "Revised approach"
+        stored.draft_cards = [
+            PlanDraftCard(
+                id=uuid4(),
+                title="Second task",
+                brief="Second brief.",
+                order=2,
+                selected=True,
+            ),
+            PlanDraftCard(
+                id=uuid4(),
+                title="Skipped task",
+                brief="Skipped brief.",
+                order=3,
+                selected=False,
+            ),
+            PlanDraftCard(
+                id=uuid4(),
+                title="First task",
+                brief="First brief.",
+                order=1,
+                selected=True,
+                acceptance_criteria=["Works"],
+                target_files=["src/first.py"],
+            ),
+        ]
+        await plans.save(stored)
+        await session.commit()
+
+    approved_response = await client.post(f"/api/plans/{plan_id}/approve")
+    assert approved_response.status_code == 200
+    created_cards = approved_response.json()
+    assert [card["code"] for card in created_cards] == ["KMD-1", "KMD-2"]
+    assert [card["title"] for card in created_cards] == ["First task", "Second task"]
+    assert all(card["column_id"] == "backlog" for card in created_cards)
+    assert all(card["plan_id"] == plan_id for card in created_cards)
+    assert created_cards[0]["acceptance_criteria"] == ["Works"]
+    assert created_cards[0]["brief"] == "First brief."
+
+    cards_list = await client.get("/api/cards", params={"project_id": project_id})
+    assert cards_list.status_code == 200
+    assert [card["code"] for card in cards_list.json()] == ["KMD-1", "KMD-2"]
+    assert [card["plan_id"] for card in cards_list.json()] == [plan_id, plan_id]
+    approved_plan = await client.get(f"/api/plans/{plan_id}")
+    assert approved_plan.status_code == 200
+    assert approved_plan.json()["status"] == "APPROVED"
+
+    assert (await client.post(f"/api/plans/{plan_id}/approve")).status_code == 409
+    assert (await client.post(f"/api/plans/{plan_id}/discard")).status_code == 409
+    cards_after_resubmit = await client.get(
+        "/api/cards",
+        params={"project_id": project_id},
+    )
+    assert len(cards_after_resubmit.json()) == 2
+
+    empty_selection = await _seed_plan(
+        session_factory,
+        UUID(project_id),
+        status=PlanStatus.READY_FOR_REVIEW,
+        summary="Nothing selected",
+        draft_cards=[
+            PlanDraftCard(
+                id=uuid4(),
+                title="Skipped",
+                brief="Skipped brief.",
+                selected=False,
+                order=1,
+            )
+        ],
+    )
+    no_selection = await client.post(f"/api/plans/{empty_selection.id}/approve")
+    assert no_selection.status_code == 400
+    assert "Select at least one" in no_selection.json()["detail"]
+
+    discardable = await _seed_plan(
+        session_factory,
+        UUID(project_id),
+        status=PlanStatus.READY_FOR_REVIEW,
+        summary="Discard me",
+    )
+    discarded_response = await client.post(f"/api/plans/{discardable.id}/discard")
+    assert discarded_response.status_code == 200
+    assert discarded_response.json()["status"] == "DISCARDED"
+    discarded_again = await client.post(f"/api/plans/{discardable.id}/discard")
+    assert discarded_again.status_code == 200
+    assert discarded_again.json()["status"] == "DISCARDED"
+    assert len(
+        (await client.get("/api/cards", params={"project_id": project_id})).json()
+    ) == 2
+
+
+@pytest.mark.parametrize(
+    ("status", "error_message"),
+    [
+        (PlanStatus.READY_FOR_REVIEW, None),
+        (PlanStatus.FAILED, "Planner timed out"),
+    ],
+)
+async def test_plan_sse_replays_terminal_plan_history_then_closes(
+    client: httpx2.AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    status: PlanStatus,
+    error_message: str | None,
+) -> None:
+    await _login(client)
+    project, _ = await _seed_project_card(session_factory)
+    plan = await _seed_plan(
+        session_factory,
+        project.id,
+        status=status,
+        log_text="alpha\nbeta with colon: yes\n",
+        error_message=error_message,
+    )
+
+    response = await asyncio.wait_for(
+        client.get(f"/api/plans/{plan.id}/events"),
+        timeout=5,
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = _parse_sse(response.text)
+    assert events[:2] == [("log", "alpha"), ("log", "beta with colon: yes")]
+    assert events[-1][0] == "status"
+    assert json.loads(events[-1][1]) == {
+        "plan_id": str(plan.id),
+        "status": status.value,
+    }
+    assert len(events) == 3
+
+
+async def test_plan_sse_streams_live_pubsub_logs_and_closes_on_eof(
+    client: httpx2.AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    test_redis_url: str,
+) -> None:
+    await _login(client)
+    project, _ = await _seed_project_card(session_factory)
+    plan = await _seed_plan(
+        session_factory,
+        project.id,
+        status=PlanStatus.DRAFTING,
+        log_text="historical line\n",
+    )
+    redis_client: Redis = aioredis.from_url(test_redis_url, decode_responses=True)
+    channel = plan_log_channel(plan.id)
+    stream_task = asyncio.create_task(client.get(f"/api/plans/{plan.id}/events"))
+    try:
+        await _wait_until(
+            lambda: _has_subscriber(redis_client, channel),
+            max_wait_seconds=5.0,
+        )
+        await asyncio.sleep(0.25)
+        await redis_client.publish(channel, "live line")
+        await asyncio.sleep(0.1)
+
+        async with session_factory() as session:
+            plans = SqlPlanRepository(session)
+            stored = await plans.get_by_id(plan.id)
+            assert stored is not None
+            stored.status = PlanStatus.READY_FOR_REVIEW
+            stored.summary = "Live result"
+            await plans.save(stored)
+            await session.commit()
+        await redis_client.publish(channel, LOG_STREAM_EOF)
+
+        response = await asyncio.wait_for(stream_task, timeout=5)
+    finally:
+        if not stream_task.done():
+            stream_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await stream_task
+        await redis_client.aclose()
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = _parse_sse(response.text)
+    assert ("log", "historical line") in events
+    assert ("log", "live line") in events
+    assert events[-1][0] == "status"
+    assert json.loads(events[-1][1]) == {
+        "plan_id": str(plan.id),
+        "status": "READY_FOR_REVIEW",
+    }
+
+
+async def test_plan_sse_status_poll_closes_drafting_plan_without_eof(
+    client: httpx2.AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    test_redis_url: str,
+) -> None:
+    await _login(client)
+    project, _ = await _seed_project_card(session_factory)
+    plan = await _seed_plan(
+        session_factory,
+        project.id,
+        status=PlanStatus.DRAFTING,
+        log_text="historical line\n",
+    )
+    redis_client: Redis = aioredis.from_url(test_redis_url, decode_responses=True)
+    channel = plan_log_channel(plan.id)
+    stream_task = asyncio.create_task(client.get(f"/api/plans/{plan.id}/events"))
+    try:
+        await _wait_until(
+            lambda: _has_subscriber(redis_client, channel),
+            max_wait_seconds=5.0,
+        )
+        await asyncio.sleep(0.25)
+        async with session_factory() as session:
+            plans = SqlPlanRepository(session)
+            stored = await plans.get_by_id(plan.id)
+            assert stored is not None
+            stored.status = PlanStatus.FAILED
+            stored.error_message = "Planner timed out"
+            await plans.save(stored)
+            await session.commit()
+
+        response = await asyncio.wait_for(stream_task, timeout=7)
+    finally:
+        if not stream_task.done():
+            stream_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await stream_task
+        await redis_client.aclose()
+
+    assert response.status_code == 200
+    events = _parse_sse(response.text)
+    assert events[0] == ("log", "historical line")
+    assert events[-1][0] == "status"
+    assert json.loads(events[-1][1]) == {
+        "plan_id": str(plan.id),
+        "status": "FAILED",
+    }

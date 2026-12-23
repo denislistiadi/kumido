@@ -24,6 +24,7 @@ from src.domain.ports.repositories import (
     AuditEventRepository,
     CardRepository,
     HandoffReportRepository,
+    PlanRepository,
     ProjectRepository,
 )
 from src.domain.state_machine import WorkflowStateMachine
@@ -34,6 +35,7 @@ from src.infrastructure.db.repositories import (
     SqlAuditEventRepository,
     SqlCardRepository,
     SqlHandoffReportRepository,
+    SqlPlanRepository,
     SqlProjectRepository,
 )
 from src.infrastructure.db.session import build_engine, build_session_factory
@@ -154,6 +156,12 @@ def get_card_repository(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> CardRepository:
     return SqlCardRepository(session)
+
+
+def get_plan_repository(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PlanRepository:
+    return SqlPlanRepository(session)
 
 
 def get_agent_run_repository(
