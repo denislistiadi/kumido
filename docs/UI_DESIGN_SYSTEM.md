@@ -96,8 +96,16 @@ Gunakan token CSS berikut sebagai satu-satunya sumber warna (diikat ke konfigura
 - **Tanpa Aksi Mengganggu di Kartu:** Jangan menaruh 4–5 tombol ikon di tiap kartu. Klik kartu untuk membuka *Wide Side Drawer*.
 
 ### Wide Side Drawer (`680px–780px` pada Desktop)
-- **Sticky Header:** Menampilkan kode `KMD-12`, nama branch (klik untuk copy), judul kartu, dan 1 aksi kontekstual utama sesuai status (misalnya tombol **Stop Run** berwarna `--status-fail-fg` saat `RUNNING`, atau **Approve & Merge** berwarna `--accent-primary` saat `ready_to_approve`).
-- **Tab Bar Berbasis Garis Bawah:** 4 tab sejajar (`Brief`, `Live Log`, `Git Diff`, `Handoff`) dengan garis bawah `2px solid var(--accent-primary)` pada tab aktif—bukan tombol kotak berlatar warna-warni.
+- **Sticky Header:** Menampilkan kode `KMD-12`, badge status, chip branch monospace yang dapat diklik untuk menyalin nama branch (dengan Tooltip dan toast `sonner`), judul kartu, serta aksi kontekstual sesuai status. Saat `RUNNING`, tampil **Stop Run** (`--status-fail-fg`). Pada kolom approval manual, tampil dua aksi berdampingan: **Approve (Keep Branch)** (`variant="secondary"`) dan **Approve & Merge** (`variant="default"` / `--accent-primary`), masing-masing menampilkan indikator pending hanya pada mode yang sedang diproses. Error `409` (misalnya working tree `default_branch` kotor) wajib ditampilkan di `Alert` dalam drawer sekaligus toast, dengan teks dari `detail` API.
+- **Tab Bar Berbasis Garis Bawah:** 4 tab sejajar (`Brief`, `Live Log`, `Git Diff`, `Handoff`) dengan garis bawah `2px solid var(--accent-primary)` pada tab aktif—bukan tombol kotak berlatar warna-warni. Toolbar `Git Diff` juga menampilkan chip branch click-to-copy dengan kontras token terminal (`--term-muted` / `--term-text`).
+
+### Create Project Modal — Local Folder Picker
+- Modal memakai `Dialog` shadcn/Radix dengan daftar folder di dalam `ScrollArea` (tinggi tetap, baris padat) dan tombol ikon refresh (`RefreshCw`) di kanan label **Project folder**.
+- Tiap baris menampilkan nama folder, path relatif monospace (`tabular-nums`), dan badge status: `Git: <branch>` (nada `ready`), `No Git` (nada `neutral`), `No commits` (nada `neutral`), serta `Dirty` (nada `blocked`).
+- Bila `!is_git_repo || !has_commits`, tampilkan tombol satu klik **Init Git** (belum repo) atau **Init Commit** (repo tanpa commit) langsung di baris tersebut; selama proses tampilkan spinner dan nonaktifkan tombol. Setelah sukses, status folder diperbarui tanpa menutup modal.
+- Empty state saat `PROJECTS_ROOT` tidak berisi folder wajib informatif: jelaskan bahwa folder harus dibuat langsung di bawah `PROJECTS_ROOT` (di-mount ke `/projects` di Docker) lalu tekan refresh.
+- Memilih folder otomatis mengisi **Name**, **Slug**, dan **Default Branch** (dapat diedit); tombol **Create project** nonaktif sampai folder terpilih adalah repo Git yang memiliki minimal satu commit dan field wajib terisi. Error `400`/`422` dari API ditampilkan lewat `Alert`.
+- Dilarang membuat daftar folder atau pemilih modal hand-rolled di luar primitif `components/ui/`.
 - **Live Log Terminal:** Gunakan permukaan gelap `--term-bg` penuh di dalam tab, tampilkan nomor baris atau timestamp redup, auto-scroll jika user berada di paling bawah, dan tampilkan tombol mengambang kecil `Jump to latest` jika user menggulir ke atas.
 
 ### Ikon & Gerakan (*Motion*)
@@ -139,7 +147,8 @@ Sebelum menyelesaikan task UI apa pun, pastikan:
 - [ ] Tidak ada emoji di label UI, heading, atau tombol.
 - [ ] Tidak ada `shadow-lg`/`shadow-xl` pada kartu diam, `rounded-2xl`/`rounded-3xl`, maupun `framer-motion`.
 - [ ] Tidak ada teks generik ala AI (*"Supercharge your workflow"*, *"AI-powered magic"*, *"Let our agents handle it"*). Gunakan microcopy operasional singkat (*"No active runs"*, *"Waiting for QA verdict"*, *"2 files changed"*).
-- [ ] Semua angka, kode `KMD-*`, timestamp, log, dan diff memakai font monospace (`JetBrains Mono`) + `tabular-nums`.
+- [ ] Semua angka, kode `KMD-*`, timestamp, log, diff, path folder, dan nama branch memakai font monospace (`JetBrains Mono`) + `tabular-nums`.
 - [ ] Seluruh kontrol interaktif/overlay berasal dari primitif shadcn/Radix di `frontend/src/components/ui/`; tidak ada modal/drawer/select/dropdown hand-rolled.
+- [ ] Folder picker menampilkan badge status Git yang benar, aksi `Init Git`/`Init Commit` satu klik, empty state `PROJECTS_ROOT`, dan header drawer menampilkan branch click-to-copy serta dua aksi approval yang jelas.
 - [ ] Drag-and-drop Kanban memakai `@dnd-kit/core` tanpa atribut HTML5 drag bawaan dan tanpa `@dnd-kit/sortable`.
 - [ ] Tampilan tetap rapi di layar desktop lebar tanpa *horizontal overflow* di luar area scroll Kanban.

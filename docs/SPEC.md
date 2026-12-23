@@ -47,7 +47,7 @@ kumido/
 
 ## 2. Core Data Model (PostgreSQL)
 1. **`projects`**
-   - `id (UUID PK)`, `name`, `slug (unique)`, `card_prefix (VARCHAR default 'KMD')`, `next_card_seq (INT default 1)`, `repo_url`, `default_branch (default: main)`, `workflow_name (default: engineering)`, `created_at`, `updated_at`
+   - `id (UUID PK)`, `name`, `slug (unique)`, `card_prefix (VARCHAR default 'KMD')`, `next_card_seq (INT default 1)`, `repo_url` (path folder relatif terhadap `PROJECTS_ROOT` untuk project lokal, atau URL Git remote untuk mode mirror legacy), `default_branch (default: main)`, `workflow_name (default: engineering)`, `created_at`, `updated_at`
 2. **`cards`**
    - `id (UUID PK)`, `project_id (FK)`, `code (VARCHAR unique per project, e.g. KMD-12)`, `title`, `brief (TEXT)`, `acceptance_criteria (JSONB list[str])`, `column_id (VARCHAR)`, `branch_name (nullable, e.g. kumido/kmd-12)`, `worktree_path (nullable, e.g. /workspaces/<slug>/worktrees/kmd-12)`, `retry_count (INT default 0)`, `is_blocked (BOOL default false)`, `created_at`, `updated_at`
 3. **`agent_runs`**
@@ -64,7 +64,7 @@ kumido/
   - jika `PASS` pindah ke `ready_to_approve`
   - jika `FAIL` dan `retry_count < max_retries` (default `2`): increment `retry_count`, kembali ke `coding` dengan konteks temuan QA
   - jika `FAIL` dan `retry_count >= max_retries`: tandai `is_blocked = true`, pindah ke `blocked`
-- `ready_to_approve` (manual) -> user review diff & handoff, lalu klik **Approve** -> `done`
+- `ready_to_approve` (manual) -> user review diff & handoff, lalu memilih **Approve (Keep Branch)** (worktree dihapus, branch lokal dipertahankan) atau **Approve & Merge** (branch digabung ke `default_branch`, worktree dan branch dibersihkan) -> `done`
 - **Extensibility:** Kolom `research` (`product_researcher`) atau `marketing` (`marketing`) cukup ditambahkan di YAML tanpa mengubah kode `state_machine.py`.
 
 ## 4. Handoff Contract (`.kumido/handoff.json`)
@@ -94,3 +94,12 @@ Setiap eksekusi agent diarahkan untuk menulis ringkasan akhir ke `.kumido/handof
 - **SSE Endpoint:** `GET /api/runs/{run_id}/stream` mengirim log historis dari DB lalu melanjutkan live stream dari Redis Pub/Sub.
 - **Cancellation:** `POST /api/runs/{run_id}/cancel` mengirim sinyal ke Redis channel `kumido:control:{run_id}`; worker menangkap sinyal lalu mematikan seluruh process tree via `psutil`.
 - **Crash Recovery:** Saat worker startup, semua `agent_runs` dengan status `RUNNING` yang tidak lagi aktif ditandai `FAILED` (reason: `worker_restarted`) dan dicatat ke `audit_events`.
+
+## 6. Local Project Folders, Worktrees & Approval Modes
+- **PROJECTS_ROOT:** Folder host di-mount ke `/projects` pada container `api` dan `worker` (`compose.yaml`: `${PROJECTS_ROOT:-./.kumido-projects}:/projects`); nilai default container dikunci ke `/projects` lewat environment. `src/config.py` menyediakan setting `projects_root`.
+- **Directory discovery:** `GET /api/projects/directories` menelusuri folder langsung di bawah `PROJECTS_ROOT` (mengabaikan folder tersembunyi dan `node_modules`) dan mengembalikan `name`, `path` relatif, `is_git_repo`, `default_branch`, `has_commits`, serta `is_dirty`.
+- **Init Git satu klik:** `POST /api/projects/directories/init-git` menjalankan `git init -b main` bila perlu, membuat initial commit dengan identity `Kumido <kumido@local>` (termasuk untuk folder kosong), bersifat idempoten, dan menolak path traversal/absolut di luar `PROJECTS_ROOT` dengan HTTP `400`.
+- **Validasi project:** `POST /api/projects` untuk sumber lokal wajib menunjuk folder Git yang memiliki minimal satu commit, lalu menyimpan `repo_url` sebagai path relatif POSIX terhadap `PROJECTS_ROOT`. URL remote (`scheme://` atau `git@host:repo`) tetap didukung sebagai mode mirror legacy di `/workspaces/<slug>/repo.git`.
+- **Worktree lokal:** Untuk project lokal, `GitWorktreeManager` memakai repo asli di `/projects/<folder>` tanpa clone, menambahkan `.kumido/` ke `.git/info/exclude`, dan membuat worktree isolasi di `/workspaces/<slug>/worktrees/<card-code>` pada branch `kumido/<card-code>`. Marker `/workspaces/<slug>/local-repo.txt` mempertahankan preferensi local-repo antar restart worker.
+- **Approval API:** `POST /api/cards/{card_id}/approve` menerima body opsional `{"mode": "keep_branch" | "merge"}` (default `keep_branch` untuk kompatibilitas). Mode `keep_branch` menjadwalkan cleanup worktree dengan `delete_branch=false`. Mode `merge` memeriksa working tree `default_branch` (langsung pada repo lokal atau worktree default branch yang ada): bila kotor mengembalikan `409` tanpa perubahan; bila bersih, branch digabung langsung saat `default_branch` sedang di-checkout, atau melalui worktree sementara `worktrees/merge-tmp` saat repo berada di branch lain; konflik merge dibatalkan (`merge --abort`) dan dikembalikan sebagai `409`. Setelah sukses, cleanup worktree dijadwalkan dengan `delete_branch=true`.
+- **Audit:** Event `card.approved` mencatat `mode` dan `branch` pada metadata; seluruh subprocess Git memakai `-c safe.directory=* -c core.fileMode=false` dan `GIT_TERMINAL_PROMPT=0`.
