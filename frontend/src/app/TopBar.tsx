@@ -1,4 +1,4 @@
-import { LogOut, Plus } from "lucide-react";
+import { ListPlus, LogOut, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +21,7 @@ interface TopBarProps {
   onProjectChange: (projectId: string) => void;
   onNewProject: () => void;
   onNewCard: () => void;
+  onPlanFeature: () => void;
   onLogout: () => void;
 }
 
@@ -31,6 +32,7 @@ export function TopBar({
   onProjectChange,
   onNewProject,
   onNewCard,
+  onPlanFeature,
   onLogout,
 }: TopBarProps) {
   return (
@@ -70,6 +72,15 @@ export function TopBar({
       </Select>
 
       <div className="ml-auto flex items-center gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={onPlanFeature}
+          disabled={activeProjectId === null}
+        >
+          <ListPlus size={14} strokeWidth={1.75} aria-hidden="true" />
+          Plan Feature
+        </Button>
         <Button size="sm" onClick={onNewCard} disabled={activeProjectId === null}>
           <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
           New Card

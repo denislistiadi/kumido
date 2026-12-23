@@ -93,6 +93,17 @@ export const api = {
     });
     await ensureOk(response);
   },
+
+  async patch<T>(path: string, body: unknown): Promise<T> {
+    const response = await send(path, {
+      method: "PATCH",
+      headers: jsonHeaders,
+      body: JSON.stringify(body),
+    });
+    await ensureOk(response);
+    const data: unknown = await response.json();
+    return data as T;
+  },
 };
 
 export function errorMessage(error: unknown): string {

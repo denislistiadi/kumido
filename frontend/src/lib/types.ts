@@ -80,6 +80,7 @@ export interface Card {
   worktree_path: string | null;
   retry_count: number;
   is_blocked: boolean;
+  plan_id: string | null;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -164,4 +165,46 @@ export interface CardDiff {
   role_id: string | null;
   commit_sha: string | null;
   diff_text: string;
+}
+
+export type PlanStatus =
+  | "DRAFTING"
+  | "READY_FOR_REVIEW"
+  | "APPROVED"
+  | "FAILED"
+  | "DISCARDED";
+
+export interface PlanDraftCard {
+  id: string;
+  title: string;
+  brief: string;
+  acceptance_criteria: string[];
+  target_files: string[];
+  selected: boolean;
+  order: number;
+}
+
+export interface PlanDraftCardPayload {
+  id?: string;
+  title: string;
+  brief: string;
+  acceptance_criteria: string[];
+  target_files: string[];
+  selected: boolean;
+  order: number;
+}
+
+export interface Plan {
+  id: string;
+  project_id: string;
+  prompt: string;
+  status: PlanStatus;
+  summary: string;
+  draft_cards: PlanDraftCard[];
+  revision_count: number;
+  feedback_history: string[];
+  log_text: string;
+  error_message: string | null;
+  created_at: string | null;
+  updated_at: string | null;
 }

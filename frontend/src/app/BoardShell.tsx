@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useLogout } from "@/features/auth/useAuth";
 import { BoardView } from "@/features/board/BoardView";
 import { CreateCardModal } from "@/features/board/CreateCardModal";
+import { PlannerWorkspace } from "@/features/planner/PlannerWorkspace";
 import { errorMessage } from "@/lib/apiClient";
 import type { Project } from "@/lib/types";
 
@@ -19,8 +20,10 @@ export function BoardShell() {
   const logout = useLogout();
   const [projectParam, setProjectParam] = useSearchParam("project");
   const [cardParam, setCardParam] = useSearchParam("card");
+  const [planParam, setPlanParam] = useSearchParam("plan");
   const [createCardOpen, setCreateCardOpen] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const [plannerOpen, setPlannerOpen] = useState(false);
   const autoOpenedProjectModal = useRef(false);
 
   const projects = projectsQuery.data ?? [];
@@ -42,14 +45,25 @@ export function BoardShell() {
   function handleProjectChange(projectId: string) {
     setProjectParam(projectId);
     setCardParam(null);
+    setPlanParam(null);
+    setPlannerOpen(false);
     setCreateCardOpen(false);
   }
 
   function handleProjectCreated(project: Project) {
     setProjectParam(project.id);
     setCardParam(null);
+    setPlanParam(null);
+    setPlannerOpen(false);
     setCreateProjectOpen(false);
   }
+
+  function handleClosePlanner() {
+    setPlannerOpen(false);
+    setPlanParam(null);
+  }
+
+  const plannerVisible = plannerOpen || planParam !== null;
 
   const handleCloseCard = useCallback(() => {
     setCardParam(null);
@@ -64,6 +78,7 @@ export function BoardShell() {
         onProjectChange={handleProjectChange}
         onNewProject={() => setCreateProjectOpen(true)}
         onNewCard={() => setCreateCardOpen(true)}
+        onPlanFeature={() => setPlannerOpen(true)}
         onLogout={() => logout.mutate()}
       />
 
@@ -122,6 +137,17 @@ export function BoardShell() {
         <CreateCardModal
           projectId={activeProject.id}
           onClose={() => setCreateCardOpen(false)}
+        />
+      ) : null}
+
+      {activeProject !== null && plannerVisible ? (
+        <PlannerWorkspace
+          key={activeProject.id}
+          projectId={activeProject.id}
+          open={plannerVisible}
+          selectedPlanId={planParam}
+          onSelectPlan={setPlanParam}
+          onClose={handleClosePlanner}
         />
       ) : null}
 
