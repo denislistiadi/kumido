@@ -45,6 +45,7 @@ from src.infrastructure.db.repositories import (
 )
 from src.infrastructure.db.session import build_engine, build_session_factory
 from src.infrastructure.git.worktree_manager import GitWorktreeManager
+from src.infrastructure.log_sanitize import append_log_line, strip_ansi
 from src.infrastructure.queue.arq_queue import (
     LOG_STREAM_EOF,
     ArqJobQueue,
@@ -292,8 +293,8 @@ async def _execute_agent_run(
     )
 
     async def on_log(line: str) -> None:
-        log_lines.append(f"{line}\n")
-        await redis.publish(log_channel(prepared.run.id), line)
+        clean_line = append_log_line(log_lines, line)
+        await redis.publish(log_channel(prepared.run.id), clean_line)
 
     request = AgentRunRequest(
         role_id=prepared.role.id,
@@ -301,6 +302,7 @@ async def _execute_agent_run(
         prompt=prepared.run.prompt_snapshot,
         worktree_path=info.worktree_path,
         timeout_seconds=prepared.role.timeout_seconds,
+        opencode_agent=prepared.role.opencode_agent,
     )
 
     try:
@@ -497,7 +499,7 @@ async def _persist_log_snapshot(
     log_lock: asyncio.Lock,
 ) -> None:
     async with log_lock:
-        snapshot = "".join(log_lines)
+        snapshot = strip_ansi("".join(log_lines))
     if not snapshot:
         return
     async with deps.session_factory() as session:
@@ -601,7 +603,7 @@ async def _persist_run_and_handoff(
         run.exit_code = exit_code
         run.commit_sha = commit_sha
         run.diff_text = diff_text
-        run.log_text = "".join(log_lines)
+        run.log_text = strip_ansi("".join(log_lines))
         run.finished_at = datetime.now(UTC)
         saved = await runs.save(run)
         if result is not None and result.handoff is not None:
@@ -628,7 +630,7 @@ async def _finalize_result_run(
 ) -> None:
     logger = structlog.get_logger("kumido.worker.run")
     if result.diagnostic:
-        diagnostic_line = f"[handoff] {result.diagnostic}"
+        diagnostic_line = strip_ansi(f"[handoff] {result.diagnostic}")
         log_lines.append(f"{diagnostic_line}\n")
         await _publish_log_line(redis, prepared.run.id, diagnostic_line)
     commit_sha, diff_text = await _capture_git_state(deps, prepared)
@@ -674,7 +676,7 @@ async def _finalize_error_run(
     reason: str,
     exit_code: int,
 ) -> None:
-    error_line = f"[error] {reason}"
+    error_line = strip_ansi(f"[error] {reason}")
     log_lines.append(f"{error_line}\n")
     await _publish_log_line(redis, prepared.run.id, error_line)
     commit_sha, diff_text = await _capture_git_state(deps, prepared)

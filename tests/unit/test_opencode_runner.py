@@ -1,6 +1,7 @@
 """Tests for OpenCodeCliRunner using python-based mock CLI commands."""
 
 import asyncio
+import json
 import sys
 import time
 from contextlib import suppress
@@ -44,6 +45,7 @@ def _request(
     *,
     timeout_seconds: float = 10.0,
     require_handoff: bool = True,
+    opencode_agent: str | None = None,
 ) -> AgentRunRequest:
     worktree.mkdir(parents=True, exist_ok=True)
     return AgentRunRequest(
@@ -53,6 +55,7 @@ def _request(
         worktree_path=worktree,
         timeout_seconds=timeout_seconds,
         require_handoff=require_handoff,
+        opencode_agent=opencode_agent,
     )
 
 
@@ -114,6 +117,96 @@ async def test_passes_opencode_api_key_to_subprocess(
 
     assert result.exit_code == 0
     assert (worktree / "env.txt").read_text(encoding="utf-8") == "zen-test-key"
+
+
+async def test_sets_no_color_in_subprocess_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NO_COLOR", "0")
+    script = (
+        "import os, pathlib\n"
+        "pathlib.Path('no-color.txt').write_text(\n"
+        "    os.environ.get('NO_COLOR', 'missing'), encoding='utf-8'\n"
+        ")\n"
+    )
+    worktree = tmp_path / "wt"
+
+    result = await _runner_for(script).run(
+        _request(worktree, require_handoff=False)
+    )
+
+    assert result.exit_code == 0
+    assert (worktree / "no-color.txt").read_text(encoding="utf-8") == "1"
+
+
+async def test_passes_configured_opencode_agent_to_cli(tmp_path: Path) -> None:
+    script = (
+        "import json, pathlib, sys\n"
+        "pathlib.Path('argv.json').write_text(json.dumps(sys.argv), encoding='utf-8')\n"
+    )
+    worktree = tmp_path / "wt"
+
+    result = await _runner_for(script).run(
+        _request(worktree, require_handoff=False, opencode_agent="build")
+    )
+
+    assert result.exit_code == 0
+    argv = json.loads((worktree / "argv.json").read_text(encoding="utf-8"))
+    assert argv[1] == "run"
+    assert argv[argv.index("--agent") + 1] == "build"
+    assert argv[argv.index("--model") + 1] == "opencode/test-model"
+    assert argv[-1] == "implement the card"
+
+
+@pytest.mark.parametrize("opencode_agent", [None, "", "   "])
+async def test_omits_agent_flag_when_opencode_agent_is_unset_or_blank(
+    tmp_path: Path,
+    opencode_agent: str | None,
+) -> None:
+    script = (
+        "import json, pathlib, sys\n"
+        "pathlib.Path('argv.json').write_text(json.dumps(sys.argv), encoding='utf-8')\n"
+    )
+    worktree = tmp_path / "wt"
+
+    result = await _runner_for(script).run(
+        _request(
+            worktree,
+            require_handoff=False,
+            opencode_agent=opencode_agent,
+        )
+    )
+
+    assert result.exit_code == 0
+    argv = json.loads((worktree / "argv.json").read_text(encoding="utf-8"))
+    assert "run" in argv
+    assert "--agent" not in argv
+    assert "--model" in argv
+
+
+async def test_strips_ansi_escape_sequences_from_streamed_logs(
+    tmp_path: Path,
+) -> None:
+    script = (
+        "import sys\n"
+        "print('\\x1b[32mgreen line\\x1b[0m', flush=True)\n"
+        "print('\\x1b[2K\\x1b[31mred line\\x1b[0m', file=sys.stderr, flush=True)\n"
+    )
+    logs: list[str] = []
+
+    async def on_log(line: str) -> None:
+        logs.append(line)
+
+    result = await _runner_for(script).run(
+        _request(tmp_path / "wt", require_handoff=False),
+        on_log=on_log,
+    )
+
+    assert result.exit_code == 0
+    assert "green line" in logs
+    assert "red line" in logs
+    assert all("\x1b" not in line for line in logs)
 
 
 @pytest.mark.parametrize(

@@ -32,6 +32,7 @@ from src.infrastructure.db.repositories import (
     SqlPlanRepository,
     SqlProjectRepository,
 )
+from src.infrastructure.log_sanitize import append_log_line, strip_ansi
 from src.infrastructure.queue.arq_queue import (
     LOG_STREAM_EOF,
     plan_log_channel,
@@ -66,8 +67,8 @@ async def execute_planner_job(
         await redis.publish(plan_log_channel(plan.id), line)
 
     async def on_log(line: str) -> None:
-        log_lines.append(f"{line}\n")
-        await publish(line)
+        clean_line = append_log_line(log_lines, line)
+        await publish(clean_line)
 
     try:
         await deps.worktree_manager.ensure_repo(
@@ -105,6 +106,7 @@ async def execute_planner_job(
         worktree_path=worktree_path,
         timeout_seconds=role.timeout_seconds,
         require_handoff=False,
+        opencode_agent=role.opencode_agent,
     )
     flusher = asyncio.create_task(
         _flush_plan_logs(deps, plan.id, log_lines, log_lock)
@@ -275,7 +277,7 @@ async def _finalize_success(
 ) -> None:
     drafts = _drafts_from_payload(payload)
     async with log_lock:
-        log_snapshot = "".join(log_lines)
+        log_snapshot = strip_ansi("".join(log_lines))
     async with deps.session_factory() as session:
         plans = SqlPlanRepository(session)
         current = await plans.get_for_update(plan.id)
@@ -331,13 +333,13 @@ async def _finalize_failure(
     exit_code: int | None = None,
     duration_seconds: float | None = None,
 ) -> None:
-    error_line = f"[error] {message}"
+    error_line = strip_ansi(f"[error] {message}")
     log_lines.append(f"{error_line}\n")
     if redis is not None:
         with suppress(Exception):
             await redis.publish(plan_log_channel(plan.id), error_line)
     async with log_lock:
-        log_snapshot = "".join(log_lines)
+        log_snapshot = strip_ansi("".join(log_lines))
     async with deps.session_factory() as session:
         plans = SqlPlanRepository(session)
         current = await plans.get_for_update(plan.id)
@@ -394,7 +396,7 @@ async def _flush_plan_logs(
     while True:
         await asyncio.sleep(deps.log_flush_interval_seconds)
         async with log_lock:
-            snapshot = "".join(log_lines)
+            snapshot = strip_ansi("".join(log_lines))
         if not snapshot:
             continue
         async with deps.session_factory() as session:

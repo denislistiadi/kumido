@@ -23,6 +23,7 @@ class _AgentRoleSchema(BaseModel):
     model: str = Field(min_length=1)
     timeout_seconds: int = Field(gt=0)
     instructions: str = Field(min_length=1)
+    opencode_agent: str | None = None
 
 
 class _AgentsFileSchema(BaseModel):
@@ -104,6 +105,11 @@ class YAMLConfigLoader:
                 model=role.model,
                 timeout_seconds=role.timeout_seconds,
                 instructions=role.instructions,
+                opencode_agent=(
+                    role.opencode_agent.strip() or None
+                    if role.opencode_agent is not None
+                    else None
+                ),
             )
             for role_id, role in schema.roles.items()
         }

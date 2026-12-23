@@ -1,6 +1,10 @@
 # Agent role registry for Kumido.
 #
 # Models use OpenCode's "<provider>/<model>" identifier from `opencode models`.
+# Optional `opencode_agent` selects the OpenCode CLI agent passed via
+# `opencode run --agent <name>`; omit it or leave it empty to use OpenCode's
+# default agent. Never use a Kumido role id here because OpenCode only knows
+# its own agents.
 # Every agent must write its final report to `.kumido/handoff.json` inside the
 # card worktree, following the strict HandoffPayload contract (extra="forbid").
 
@@ -8,6 +12,7 @@ roles:
   coder:
     description: Implements the card brief inside its isolated git worktree.
     model: opencode/deepseek-v4.1-flash-free
+    opencode_agent: build
     timeout_seconds: 900
     instructions: |
       You are the coder agent for a single Kanban card.
@@ -26,6 +31,7 @@ roles:
   qa:
     description: Reviews the coder output and issues a verdict.
     model: opencode/deepseek-v4.1-flash-free
+    opencode_agent: build
     timeout_seconds: 300
     instructions: |
       You are the QA agent for a single Kanban card.
@@ -44,6 +50,7 @@ roles:
   planner:
     description: Reads the local codebase read-only and drafts an actionable task plan.
     model: opencode/deepseek-v4.1-flash-free
+    opencode_agent: build
     timeout_seconds: 300
     instructions: |
       You are the AI planner agent for a software project.

@@ -21,6 +21,7 @@ class AgentRunRequest:
     worktree_path: Path
     timeout_seconds: float
     require_handoff: bool = True
+    opencode_agent: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -843,6 +843,7 @@ class _PlannerRunner:
         assert request.require_handoff is False
         assert request.timeout_seconds == 300
         assert request.model == "opencode/deepseek-v4.1-flash-free"
+        assert request.opencode_agent == "build"
         assert not (request.worktree_path / ".kumido" / "handoff.json").exists()
         self.detached_branches.append(
             _git(request.worktree_path, "rev-parse", "--abbrev-ref", "HEAD").strip()

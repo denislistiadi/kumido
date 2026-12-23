@@ -15,6 +15,7 @@ from src.domain.entities.project import Project
 from src.domain.handoff import HandoffPayload, Verdict
 from src.domain.ports.project_directories import ProjectDirectoryInfo
 from src.domain.workflow import ColumnMode, WorkflowDefinition
+from src.infrastructure.log_sanitize import strip_ansi
 
 
 class CreateProjectRequest(BaseModel):
@@ -355,7 +356,7 @@ def run_response(run: AgentRun) -> AgentRunResponse:
         model_used=run.model_used,
         prompt_snapshot=run.prompt_snapshot,
         status=run.status,
-        log_text=run.log_text,
+        log_text=strip_ansi(run.log_text),
         exit_code=run.exit_code,
         commit_sha=run.commit_sha,
         diff_text=run.diff_text,
@@ -424,7 +425,7 @@ def plan_response(plan: Plan) -> PlanResponse:
         draft_cards=[plan_draft_response(card) for card in plan.draft_cards],
         revision_count=plan.revision_count,
         feedback_history=list(plan.feedback_history),
-        log_text=plan.log_text,
+        log_text=strip_ansi(plan.log_text),
         error_message=plan.error_message,
         created_at=plan.created_at,
         updated_at=plan.updated_at,

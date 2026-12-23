@@ -12,6 +12,7 @@ from src.domain.entities.agent_run import AgentRun, AgentRunStatus
 from src.domain.entities.plan import Plan, PlanStatus
 from src.domain.errors import RunNotFoundError
 from src.infrastructure.db.repositories import SqlAgentRunRepository, SqlPlanRepository
+from src.infrastructure.log_sanitize import strip_ansi
 from src.infrastructure.queue.arq_queue import (
     LOG_STREAM_EOF,
     log_channel,
@@ -53,7 +54,7 @@ def _status_event(run: AgentRun) -> ServerSentEvent:
 
 
 def _log_event(line: str) -> ServerSentEvent:
-    return ServerSentEvent(event="log", data=line)
+    return ServerSentEvent(event="log", data=strip_ansi(line))
 
 
 async def _load_run(state: ApiState, run_id: UUID) -> AgentRun | None:

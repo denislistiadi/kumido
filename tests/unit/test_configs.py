@@ -20,6 +20,7 @@ def test_agent_registry_defines_coder_qa_and_planner() -> None:
     for role_id in ("coder", "qa", "planner"):
         role = roles[role_id]
         assert role["model"] == "opencode/deepseek-v4.1-flash-free"
+        assert role["opencode_agent"] == "build"
         assert isinstance(role["timeout_seconds"], int)
         assert role["timeout_seconds"] > 0
         assert isinstance(role["instructions"], str)

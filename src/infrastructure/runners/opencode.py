@@ -17,6 +17,7 @@ from src.domain.errors import (
 )
 from src.domain.handoff import HandoffPayload, Verdict
 from src.domain.ports.runner import AgentRunRequest, AgentRunResult, LogCallback
+from src.infrastructure.log_sanitize import strip_ansi
 
 
 class OpenCodeCliRunner:
@@ -104,11 +105,12 @@ class OpenCodeCliRunner:
             raise RunnerError(f"Worktree directory not found: {request.worktree_path}")
 
     def _build_command(self, request: AgentRunRequest) -> tuple[str, ...]:
+        agent = (request.opencode_agent or "").strip()
+        agent_args: tuple[str, ...] = ("--agent", agent) if agent else ()
         return (
             *self._command,
             "run",
-            "--agent",
-            request.role_id,
+            *agent_args,
             "--model",
             request.model,
             request.prompt,
@@ -116,8 +118,10 @@ class OpenCodeCliRunner:
 
     @staticmethod
     def _build_env() -> dict[str, str]:
-        """Inherit the worker environment so provider keys reach the CLI."""
-        return dict(os.environ)
+        """Inherit the worker environment and disable colored CLI output."""
+        env = dict(os.environ)
+        env["NO_COLOR"] = "1"
+        return env
 
     @staticmethod
     async def _spawn(
@@ -230,7 +234,7 @@ class OpenCodeCliRunner:
 
 async def _emit_line(on_log: LogCallback | None, line: str) -> None:
     if on_log is not None:
-        await on_log(line)
+        await on_log(strip_ansi(line))
 
 
 async def _terminate_process_tree(pid: int) -> None:

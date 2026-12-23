@@ -56,7 +56,7 @@ Open `http://localhost`, log in with `ADMIN_EMAIL`, and create a project from a 
 ## Configuration
 
 - `configs/workflows/engineering.yaml` — columns, manual/agent modes, `on_pass`/`on_fail`/`on_needs_human`/`on_error` transitions, and `max_retries`.
-- `configs/agents.yaml` — agent role registry (coder, qa, planner; models, timeouts, prompt settings) used by the workflow and worker.
+- `configs/agents.yaml` — agent role registry (coder, qa, planner; models, optional `opencode_agent`, timeouts, prompt settings) used by the workflow and worker. Logs are captured with `NO_COLOR=1` and stripped of ANSI escape sequences before streaming and persistence.
 
 Both files are loaded at runtime from `CONFIGS_DIR` (default `configs`); adding columns or roles does not require core code changes.
 

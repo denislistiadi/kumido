@@ -15,6 +15,7 @@ class AgentRoleDefinition:
     timeout_seconds: int
     instructions: str
     description: str = ""
+    opencode_agent: str | None = None
 
     def __post_init__(self) -> None:
         if not self.id.strip():

@@ -34,16 +34,19 @@ def test_loads_checked_in_agent_registry() -> None:
     coder = registry.roles["coder"]
     assert coder.id == "coder"
     assert coder.model == "opencode/deepseek-v4.1-flash-free"
+    assert coder.opencode_agent == "build"
     assert coder.timeout_seconds == 900
     assert ".kumido/handoff.json" in coder.instructions
 
     qa = registry.roles["qa"]
     assert qa.model == "opencode/deepseek-v4.1-flash-free"
+    assert qa.opencode_agent == "build"
     assert qa.timeout_seconds == 300
     assert "NEEDS_HUMAN" in qa.instructions
 
     planner = registry.roles["planner"]
     assert planner.model == "opencode/deepseek-v4.1-flash-free"
+    assert planner.opencode_agent == "build"
     assert planner.timeout_seconds == 300
     assert ".kumido/plan.json" in planner.instructions
     assert "read-only" in planner.instructions.lower()
@@ -236,6 +239,35 @@ columns:
 def test_load_workflow_reports_missing_file(tmp_path: Path) -> None:
     with pytest.raises(WorkflowConfigError, match="not found"):
         YAMLConfigLoader(tmp_path).load_workflow("missing")
+
+
+def test_load_agent_registry_accepts_optional_opencode_agent(tmp_path: Path) -> None:
+    (tmp_path / "agents.yaml").write_text(
+        """\
+roles:
+  defaulted:
+    model: opencode/test-defaulted
+    timeout_seconds: 30
+    instructions: Complete the task.
+  named:
+    opencode_agent: build
+    model: opencode/test-named
+    timeout_seconds: 30
+    instructions: Complete the task.
+  blank:
+    opencode_agent: "   "
+    model: opencode/test-blank
+    timeout_seconds: 30
+    instructions: Complete the task.
+""",
+        encoding="utf-8",
+    )
+
+    registry = YAMLConfigLoader(tmp_path).load_agent_registry()
+
+    assert registry.roles["defaulted"].opencode_agent is None
+    assert registry.roles["named"].opencode_agent == "build"
+    assert registry.roles["blank"].opencode_agent is None
 
 
 def test_load_agent_registry_rejects_invalid_timeout(tmp_path: Path) -> None:

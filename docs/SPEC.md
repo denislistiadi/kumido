@@ -94,6 +94,7 @@ Setiap eksekusi agent diarahkan untuk menulis ringkasan akhir ke `.kumido/handof
 **Catatan planner:** role `planner` tidak memakai kontrak handoff ini; output planner hanya `.kumido/plan.json` (lihat Bagian 7).
 
 ## 5. Live Log & Cancellation Architecture
+- **Agent CLI config:** Setiap role di `configs/agents.yaml` dapat menentukan `opencode_agent` opsional yang diteruskan sebagai `opencode run --agent <name>`; bila kosong/tidak diisi, flag `--agent` dihilangkan agar OpenCode memakai agent default tanpa fallback warning. Runner mengeset `NO_COLOR=1` pada environment subprocess dan seluruh log yang di-stream atau disimpan dibersihkan dari ANSI escape sequence.
 - **Streaming:** Worker menulis setiap baris output `opencode run` ke Redis Pub/Sub channel `kumido:logs:{run_id}` sekaligus mem-buffer dan menyimpannya ke `agent_runs.log_text` secara periodik (tiap 2 detik atau saat selesai).
 - **SSE Endpoint:** `GET /api/runs/{run_id}/stream` mengirim log historis dari DB lalu melanjutkan live stream dari Redis Pub/Sub.
 - **Planner Log & SSE:** Job `run_planner` mempublikasikan log ke `kumido:plan_logs:{plan_id}` dan menyimpannya ke `plans.log_text`; `GET /api/plans/{plan_id}/events` me-replay log tersimpan lalu melanjutkan live stream sampai event status terminal.
@@ -113,7 +114,7 @@ Setiap eksekusi agent diarahkan untuk menulis ringkasan akhir ke `.kumido/handof
 ## 7. AI Planner (Read-Only Planning & Review)
 
 ### Role & Kontrak Output
-- Role `planner` di `configs/agents.yaml` memakai `opencode/deepseek-v4.1-flash-free` dengan `timeout_seconds: 300`.
+- Role `planner` di `configs/agents.yaml` memakai `opencode/deepseek-v4.1-flash-free`, `opencode_agent: build`, dengan `timeout_seconds: 300`.
 - Job ARQ `run_planner` menjalankan planner pada worktree inspeksi `--detach` dari `default_branch` (`/workspaces/<slug>/worktrees/plan-<id16>`) tanpa membuat branch atau mengubah file repo; worktree selalu dihapus di blok `finally`.
 - Planner hanya menulis `.kumido/plan.json`; `.kumido/handoff.json` tidak diwajibkan untuk role ini (`require_handoff=false`), sehingga ketiadaan file handoff tidak menggagalkan planner.
 - Output divalidasi ketat dengan `PlannerPlanPayload` (`extra="forbid"`): `summary` non-kosong, `tasks` minimal 1 item berisi `title`, `brief`, `acceptance_criteria`, `target_files`, dan `order >= 1`. Output hilang/invalid, exit code non-zero, timeout, atau error runner menandai plan `FAILED` dengan `error_message` dan `log_text`.
