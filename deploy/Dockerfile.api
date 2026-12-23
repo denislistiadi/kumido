@@ -15,19 +15,38 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git \
+    && rm -rf /var/lib/apt/lists/* \
+    && git config --system --add safe.directory '*' \
+    && git config --system core.fileMode false \
+    && git config --system user.name 'Kumido' \
+    && git config --system user.email 'kumido@local' \
+    && git config --system commit.gpgsign false
+
 # Install locked runtime dependencies before copying source for better layer caching.
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 RUN groupadd --gid 1001 kumido \
-    && useradd --uid 1001 --gid kumido --create-home --home-dir /home/kumido --shell /usr/sbin/nologin kumido
+    && useradd --uid 1001 --gid kumido --create-home --home-dir /home/kumido --shell /usr/sbin/nologin kumido \
+    && mkdir -p /projects /workspaces \
+    && chown -R kumido:kumido /projects /workspaces
 
 COPY --chown=kumido:kumido src ./src
 COPY --chown=kumido:kumido configs ./configs
 COPY --chown=kumido:kumido alembic.ini ./
 COPY --chown=kumido:kumido migrations ./migrations
 
+ENV HOME=/home/kumido
+
 USER kumido
+
+RUN git config --global --add safe.directory '*' \
+    && git config --global core.fileMode false \
+    && git config --global user.name 'Kumido' \
+    && git config --global user.email 'kumido@local' \
+    && git config --global commit.gpgsign false
 
 EXPOSE 8000
 

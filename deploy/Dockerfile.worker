@@ -37,8 +37,13 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 RUN groupadd --gid 1001 kumido \
     && useradd --uid 1001 --gid 1001 --create-home --home-dir /home/kumido --shell /usr/sbin/nologin kumido \
-    && mkdir -p /home/kumido /workspaces \
-    && chown -R 1001:1001 /home/kumido /workspaces
+    && mkdir -p /home/kumido /workspaces /projects \
+    && chown -R 1001:1001 /home/kumido /workspaces /projects \
+    && git config --system --add safe.directory '*' \
+    && git config --system core.fileMode false \
+    && git config --system user.name 'Kumido' \
+    && git config --system user.email 'kumido@local' \
+    && git config --system commit.gpgsign false
 
 COPY --chown=kumido:kumido src ./src
 COPY --chown=kumido:kumido configs ./configs
@@ -48,7 +53,12 @@ ENV HOME=/home/kumido
 USER kumido
 
 # Verify the CLI is on PATH and can use its home directory as a non-root user.
-RUN opencode --version
+RUN git config --global --add safe.directory '*' \
+    && git config --global core.fileMode false \
+    && git config --global user.name 'Kumido' \
+    && git config --global user.email 'kumido@local' \
+    && git config --global commit.gpgsign false \
+    && opencode --version
 
 VOLUME ["/workspaces"]
 

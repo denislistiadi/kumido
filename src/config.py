@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     redis_url: str = Field(min_length=1)
     configs_dir: Path = Path("configs")
     workspaces_root: Path = Path("/workspaces")
+    projects_root: Path = Path("/projects")
     max_concurrency: int = Field(default=2, ge=1)
 
     admin_email: str = Field(min_length=3)

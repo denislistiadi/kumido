@@ -46,6 +46,7 @@ def test_settings_apply_local_defaults() -> None:
     assert settings.log_level == "INFO"
     assert settings.configs_dir == Path("configs")
     assert settings.workspaces_root == Path("/workspaces")
+    assert settings.projects_root == Path("/projects")
     assert settings.max_concurrency == 2
     assert settings.jwt_expire_minutes == 720
     assert settings.auth_cookie_name == "kumido_session"

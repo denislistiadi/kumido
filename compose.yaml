@@ -9,6 +9,7 @@ x-app-environment: &app-environment
   REDIS_URL: "redis://redis:6379/0"
   MAX_CONCURRENCY: ${MAX_CONCURRENCY:-2}
   WORKSPACES_ROOT: ${WORKSPACES_ROOT:-/workspaces}
+  PROJECTS_ROOT: /projects
   ADMIN_EMAIL: ${ADMIN_EMAIL:-}
   JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
   AUTH_COOKIE_NAME: ${AUTH_COOKIE_NAME:-kumido_session}
@@ -56,6 +57,8 @@ services:
       - path: .env
         required: false
     environment: *app-environment
+    volumes:
+      - ${PROJECTS_ROOT:-./.kumido-projects}:/projects
     expose:
       - "8000"
     depends_on:
@@ -88,6 +91,7 @@ services:
     environment: *app-environment
     volumes:
       - workspaces:/workspaces
+      - ${PROJECTS_ROOT:-./.kumido-projects}:/projects
     depends_on:
       postgres:
         condition: service_healthy

@@ -10,6 +10,7 @@
 .mypy_cache
 .ruff_cache
 .kumido
+.kumido-projects
 **/__pycache__
 **/*.py[cod]
 tests

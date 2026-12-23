@@ -17,6 +17,9 @@ dist/
 # Workspace metadata
 .kumido/
 
+# Local project directories mounted via PROJECTS_ROOT
+.kumido-projects/
+
 # Node (frontend)
 node_modules/
 
