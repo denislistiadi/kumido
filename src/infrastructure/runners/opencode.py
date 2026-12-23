@@ -76,7 +76,12 @@ class OpenCodeCliRunner:
                 await cancel_task
         await asyncio.gather(stdout_task, stderr_task)
         duration_seconds = time.monotonic() - started_at
-        handoff, verdict, diagnostic = self._read_handoff(request.worktree_path)
+        if request.require_handoff:
+            handoff, verdict, diagnostic = self._read_handoff(request.worktree_path)
+        else:
+            handoff = None
+            verdict = Verdict.PASS if exit_code == 0 else Verdict.FAIL
+            diagnostic = None
         return AgentRunResult(
             exit_code=exit_code,
             verdict=verdict,

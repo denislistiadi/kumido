@@ -39,7 +39,12 @@ def _runner_for(script: str) -> OpenCodeCliRunner:
     return OpenCodeCliRunner(command=(sys.executable, "-c", script))
 
 
-def _request(worktree: Path, *, timeout_seconds: float = 10.0) -> AgentRunRequest:
+def _request(
+    worktree: Path,
+    *,
+    timeout_seconds: float = 10.0,
+    require_handoff: bool = True,
+) -> AgentRunRequest:
     worktree.mkdir(parents=True, exist_ok=True)
     return AgentRunRequest(
         role_id="coder",
@@ -47,6 +52,7 @@ def _request(worktree: Path, *, timeout_seconds: float = 10.0) -> AgentRunReques
         prompt="implement the card",
         worktree_path=worktree,
         timeout_seconds=timeout_seconds,
+        require_handoff=require_handoff,
     )
 
 
@@ -143,6 +149,44 @@ async def test_falls_back_to_needs_human_when_handoff_is_unusable(
     assert result.verdict is Verdict.NEEDS_HUMAN
     assert result.diagnostic is not None
     assert expected_fragment in result.diagnostic
+
+
+async def test_ignores_missing_or_invalid_handoff_when_not_required(
+    tmp_path: Path,
+) -> None:
+    missing = await _runner_for("print('planner finished', flush=True)").run(
+        _request(tmp_path / "missing", require_handoff=False)
+    )
+    assert missing.exit_code == 0
+    assert missing.verdict is Verdict.PASS
+    assert missing.handoff is None
+    assert missing.diagnostic is None
+
+    invalid_script = (
+        "import pathlib\n"
+        "pathlib.Path('.kumido').mkdir(exist_ok=True)\n"
+        "pathlib.Path('.kumido/handoff.json').write_text('{broken', encoding='utf-8')\n"
+    )
+    invalid = await _runner_for(invalid_script).run(
+        _request(tmp_path / "invalid", require_handoff=False)
+    )
+    assert invalid.exit_code == 0
+    assert invalid.verdict is Verdict.PASS
+    assert invalid.handoff is None
+    assert invalid.diagnostic is None
+
+
+async def test_returns_fail_verdict_when_handoff_not_required_and_exit_is_nonzero(
+    tmp_path: Path,
+) -> None:
+    result = await _runner_for("import sys; sys.exit(3)").run(
+        _request(tmp_path / "wt", require_handoff=False)
+    )
+
+    assert result.exit_code == 3
+    assert result.verdict is Verdict.FAIL
+    assert result.handoff is None
+    assert result.diagnostic is None
 
 
 async def test_timeout_raises_and_terminates_process(tmp_path: Path) -> None:
