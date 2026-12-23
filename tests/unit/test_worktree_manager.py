@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from src.domain.errors import WorktreeError
+from src.domain.errors import InvalidProjectDirectoryError, WorkingTreeDirtyError, WorktreeError
 from src.infrastructure.git.worktree_manager import GitWorktreeManager
 
 
@@ -21,9 +21,8 @@ def _git(cwd: Path, *args: str) -> str:
     return result.stdout
 
 
-def _create_source_repo(root: Path) -> Path:
-    repo = root / "source-repo"
-    repo.mkdir()
+def _create_repo(repo: Path) -> Path:
+    repo.mkdir(parents=True)
     _git(repo, "init", "-b", "main")
     _git(repo, "config", "user.name", "Kumido Test")
     _git(repo, "config", "user.email", "test@kumido.local")
@@ -32,6 +31,10 @@ def _create_source_repo(root: Path) -> Path:
     _git(repo, "add", "README.md")
     _git(repo, "commit", "-m", "initial commit")
     return repo
+
+
+def _create_source_repo(root: Path) -> Path:
+    return _create_repo(root / "source-repo")
 
 
 def _commit_all(worktree: Path, message: str) -> None:
@@ -56,7 +59,11 @@ async def test_parallel_card_worktrees_are_isolated_and_hide_kumido_metadata(
     main_sha = _git(source_repo, "rev-parse", "main").strip()
     manager = GitWorktreeManager(tmp_path / "workspaces")
 
-    repo_path = await manager.ensure_repo("demo", str(source_repo), default_branch="main")
+    repo_path = await manager.ensure_repo(
+        "demo",
+        source_repo.as_uri(),
+        default_branch="main",
+    )
     assert repo_path == tmp_path / "workspaces" / "demo" / "repo.git"
 
     card_one = await manager.create_worktree("demo", "KMD-1")
@@ -94,7 +101,7 @@ async def test_parallel_card_worktrees_are_isolated_and_hide_kumido_metadata(
 async def test_diff_head_sha_cleanup_and_fetch(tmp_path: Path) -> None:
     source_repo = _create_source_repo(tmp_path)
     manager = GitWorktreeManager(tmp_path / "workspaces")
-    await manager.ensure_repo("demo", str(source_repo), default_branch="main")
+    await manager.ensure_repo("demo", source_repo.as_uri(), default_branch="main")
 
     card = await manager.create_worktree("demo", "KMD-12")
     initial_sha = await manager.get_head_sha(card.worktree_path)
@@ -116,7 +123,7 @@ async def test_diff_head_sha_cleanup_and_fetch(tmp_path: Path) -> None:
     assert _git(source_repo, "rev-parse", "main").strip() == initial_sha
 
     # Re-fetching upstream must preserve the card branch and existing worktree.
-    await manager.ensure_repo("demo", str(source_repo), default_branch="main")
+    await manager.ensure_repo("demo", source_repo.as_uri(), default_branch="main")
     reused = await manager.create_worktree("demo", "KMD-12", base_branch="main")
     assert reused.worktree_path == card.worktree_path
     assert await manager.get_head_sha(reused.worktree_path) == new_sha
@@ -133,9 +140,159 @@ async def test_diff_head_sha_cleanup_and_fetch(tmp_path: Path) -> None:
     _git(source_repo, "commit", "-m", "upstream change")
     upstream_sha = _git(source_repo, "rev-parse", "main").strip()
 
-    await manager.ensure_repo("demo", str(source_repo), default_branch="main")
+    await manager.ensure_repo("demo", source_repo.as_uri(), default_branch="main")
     next_card = await manager.create_worktree("demo", "KMD-13")
     assert await manager.get_head_sha(next_card.worktree_path) == upstream_sha
+
+
+async def test_local_directory_worktree_uses_repo_in_place(tmp_path: Path) -> None:
+    projects_root = tmp_path / "projects"
+    repo = _create_repo(projects_root / "demo-app")
+    main_sha = _git(repo, "rev-parse", "main").strip()
+    manager = GitWorktreeManager(tmp_path / "workspaces", projects_root)
+
+    repo_path = await manager.ensure_repo("demo", "demo-app", default_branch="main")
+    assert repo_path == repo
+    assert not (tmp_path / "workspaces" / "demo" / "repo.git").exists()
+
+    card = await manager.create_worktree("demo", "KMD-7", base_branch="main")
+    assert card.branch_name == "kumido/kmd-7"
+    assert card.worktree_path == tmp_path / "workspaces" / "demo" / "worktrees" / "kmd-7"
+    assert _git(repo, "branch", "--show-current").strip() == "main"
+    assert _git(repo, "rev-parse", "main").strip() == main_sha
+    assert ".kumido/" in (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+
+    (card.worktree_path / "feature.txt").write_text("feature\n", encoding="utf-8")
+    _git(card.worktree_path, "add", "feature.txt")
+    _commit_all(card.worktree_path, "add feature")
+
+    card_sha = await manager.get_head_sha(card.worktree_path)
+    assert card_sha == _git(repo, "rev-parse", "refs/heads/kumido/kmd-7").strip()
+    assert _git(repo, "branch", "--show-current").strip() == "main"
+    assert _git(repo, "rev-parse", "main").strip() == main_sha
+    diff = await manager.get_diff("demo", "KMD-7", base_branch="main")
+    assert "+feature" in diff
+
+    await manager.remove_worktree(
+        "demo",
+        "KMD-7",
+        delete_branch=False,
+        source="demo-app",
+    )
+    assert not card.worktree_path.exists()
+    assert _git(repo, "branch", "--list", "kumido/kmd-7").strip() != ""
+    assert _git(repo, "branch", "--show-current").strip() == "main"
+
+    await manager.remove_worktree(
+        "demo",
+        "KMD-7",
+        delete_branch=True,
+        source="demo-app",
+    )
+    assert _git(repo, "branch", "--list", "kumido/kmd-7").strip() == ""
+    assert _git(repo, "rev-parse", "main").strip() == main_sha
+
+
+async def test_merge_local_card_branch_when_default_branch_is_checked_out(
+    tmp_path: Path,
+) -> None:
+    projects_root = tmp_path / "projects"
+    repo = _create_repo(projects_root / "demo-app")
+    manager = GitWorktreeManager(tmp_path / "workspaces", projects_root)
+    await manager.ensure_repo("demo", "demo-app", default_branch="main")
+    card = await manager.create_worktree("demo", "KMD-3", base_branch="main")
+
+    (card.worktree_path / "README.md").write_text("base line\nmerged line\n", encoding="utf-8")
+    _commit_all(card.worktree_path, "change readme")
+    card_sha = await manager.get_head_sha(card.worktree_path)
+
+    assert (
+        await manager.is_default_branch_dirty("demo", "demo-app", default_branch="main")
+        is False
+    )
+    await manager.merge_card_branch(
+        "demo",
+        "demo-app",
+        "kumido/kmd-3",
+        default_branch="main",
+    )
+
+    assert _git(repo, "branch", "--show-current").strip() == "main"
+    assert "merged line" in (repo / "README.md").read_text(encoding="utf-8")
+    assert _git(repo, "rev-parse", "main").strip() == card_sha
+    assert not (tmp_path / "workspaces" / "demo" / "worktrees" / "merge-tmp").exists()
+
+
+async def test_merge_local_card_branch_uses_temp_worktree_when_on_other_branch(
+    tmp_path: Path,
+) -> None:
+    projects_root = tmp_path / "projects"
+    repo = _create_repo(projects_root / "demo-app")
+    manager = GitWorktreeManager(tmp_path / "workspaces", projects_root)
+    await manager.ensure_repo("demo", "demo-app", default_branch="main")
+    card = await manager.create_worktree("demo", "KMD-4", base_branch="main")
+    (card.worktree_path / "README.md").write_text("base line\nmerged line\n", encoding="utf-8")
+    _commit_all(card.worktree_path, "change readme")
+    card_sha = await manager.get_head_sha(card.worktree_path)
+
+    _git(repo, "checkout", "-b", "other-branch")
+    assert (
+        await manager.is_default_branch_dirty("demo", "demo-app", default_branch="main")
+        is False
+    )
+
+    await manager.merge_card_branch(
+        "demo",
+        "demo-app",
+        "kumido/kmd-4",
+        default_branch="main",
+    )
+
+    assert _git(repo, "branch", "--show-current").strip() == "other-branch"
+    assert _git(repo, "rev-parse", "main").strip() == card_sha
+    assert "merged line" in _git(repo, "show", "main:README.md")
+    assert not (tmp_path / "workspaces" / "demo" / "worktrees" / "merge-tmp").exists()
+
+
+async def test_merge_local_card_branch_rejects_dirty_default_branch(
+    tmp_path: Path,
+) -> None:
+    projects_root = tmp_path / "projects"
+    repo = _create_repo(projects_root / "demo-app")
+    manager = GitWorktreeManager(tmp_path / "workspaces", projects_root)
+    await manager.ensure_repo("demo", "demo-app", default_branch="main")
+    card = await manager.create_worktree("demo", "KMD-5", base_branch="main")
+    (card.worktree_path / "README.md").write_text("base line\nmerged line\n", encoding="utf-8")
+    _commit_all(card.worktree_path, "change readme")
+    main_sha = _git(repo, "rev-parse", "main").strip()
+    (repo / "README.md").write_text("dirty local edit\n", encoding="utf-8")
+
+    assert (
+        await manager.is_default_branch_dirty("demo", "demo-app", default_branch="main")
+        is True
+    )
+    with pytest.raises(WorkingTreeDirtyError):
+        await manager.merge_card_branch(
+            "demo",
+            "demo-app",
+            "kumido/kmd-5",
+            default_branch="main",
+        )
+
+    assert _git(repo, "rev-parse", "main").strip() == main_sha
+    assert (repo / "README.md").read_text(encoding="utf-8") == "dirty local edit\n"
+
+
+async def test_local_repo_rejects_paths_outside_projects_root(tmp_path: Path) -> None:
+    projects_root = tmp_path / "projects"
+    projects_root.mkdir()
+    outside = _create_repo(tmp_path / "outside-repo")
+    manager = GitWorktreeManager(tmp_path / "workspaces", projects_root)
+
+    with pytest.raises(InvalidProjectDirectoryError):
+        await manager.ensure_repo("demo", str(outside), default_branch="main")
+    with pytest.raises(InvalidProjectDirectoryError):
+        await manager.ensure_repo("demo", "../outside-repo", default_branch="main")
 
 
 async def test_rejects_unsafe_slug_and_card_code(tmp_path: Path) -> None:

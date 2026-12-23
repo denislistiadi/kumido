@@ -64,6 +64,25 @@ class WorktreeError(DomainError):
     """Raised when a git repository or worktree operation fails."""
 
 
+class InvalidProjectDirectoryError(DomainError):
+    """Raised when a local project directory path is invalid or escapes the root."""
+
+
+class BranchApprovalError(DomainError):
+    """Raised when a card branch cannot be approved or merged safely."""
+
+
+class WorkingTreeDirtyError(BranchApprovalError):
+    """Raised when merging into a checked-out dirty default branch is unsafe."""
+
+    def __init__(self, branch: str) -> None:
+        self.branch = branch
+        super().__init__(
+            f"Local repository working tree on branch {branch!r} has uncommitted changes. "
+            "Commit or stash them before approving merge so local changes are not overwritten."
+        )
+
+
 class RunnerError(DomainError):
     """Raised when an agent CLI process cannot be started or managed."""
 

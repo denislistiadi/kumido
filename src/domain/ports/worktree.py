@@ -43,4 +43,32 @@ class WorktreeManager(Protocol):
 
     async def get_head_sha(self, worktree_path: Path) -> str: ...
 
-    async def remove_worktree(self, slug: str, card_code: str) -> None: ...
+    async def remove_worktree(
+        self,
+        slug: str,
+        card_code: str,
+        *,
+        delete_branch: bool = True,
+        source: str | None = None,
+    ) -> None: ...
+
+
+class LocalBranchApprover(Protocol):
+    """Inspect and merge card branches inside local project repositories."""
+
+    async def is_default_branch_dirty(
+        self,
+        slug: str,
+        source: str,
+        *,
+        default_branch: str,
+    ) -> bool: ...
+
+    async def merge_card_branch(
+        self,
+        slug: str,
+        source: str,
+        branch_name: str,
+        *,
+        default_branch: str,
+    ) -> None: ...

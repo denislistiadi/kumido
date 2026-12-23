@@ -119,7 +119,11 @@ def build_worker_dependencies(
         session_factory=build_session_factory(engine),
         registry=registry,
         workflow_loader=loader,
-        worktree_manager=worktree_manager or GitWorktreeManager(settings.workspaces_root),
+        worktree_manager=worktree_manager
+        or GitWorktreeManager(
+            settings.workspaces_root,
+            settings.projects_root,
+        ),
         runner=runner or OpenCodeCliRunner(),
         prompt_builder=prompt_builder or AgentPromptBuilder(),
         semaphore=asyncio.Semaphore(settings.max_concurrency),
@@ -341,8 +345,9 @@ async def _execute_agent_run(
 async def cleanup_card_worktree(
     ctx: dict[str, Any],
     card_id: str | UUID,
+    keep_branch: bool = False,
 ) -> None:
-    """Remove an approved card's worktree and branch inside the worker."""
+    """Remove an approved card's worktree, optionally keeping its local branch."""
     deps = _get_deps(ctx)
     resolved_card_id = card_id if isinstance(card_id, UUID) else UUID(str(card_id))
     async with deps.session_factory() as session:
@@ -354,10 +359,16 @@ async def cleanup_card_worktree(
             return
         slug = project.slug
         code = card.code
+        source = project.repo_url
 
     logger = structlog.get_logger("kumido.worker.cleanup")
     try:
-        await deps.worktree_manager.remove_worktree(slug, code)
+        await deps.worktree_manager.remove_worktree(
+            slug,
+            code,
+            delete_branch=not keep_branch,
+            source=source,
+        )
     except WorktreeError as exc:
         logger.warning(
             "worker.worktree_cleanup_failed",
@@ -370,6 +381,7 @@ async def cleanup_card_worktree(
         card_id=str(resolved_card_id),
         slug=slug,
         card_code=code,
+        keep_branch=keep_branch,
     )
 
 

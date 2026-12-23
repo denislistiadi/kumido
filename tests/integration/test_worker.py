@@ -113,6 +113,7 @@ def _worker_settings(
             "database_url": test_database_url,
             "redis_url": test_redis_url,
             "workspaces_root": tmp_path / "workspaces",
+            "projects_root": tmp_path,
             "configs_dir": ROOT / "configs",
             "max_concurrency": max_concurrency,
         }
@@ -250,7 +251,7 @@ async def test_worker_streams_logs_flushes_periodically_and_persists_diff(
     source_repo = _create_source_repo(tmp_path)
     project, card = await _seed_card(session_factory, source_repo)
     settings = _worker_settings(tmp_path, test_database_url, test_redis_url)
-    pre_manager = GitWorktreeManager(settings.workspaces_root)
+    pre_manager = GitWorktreeManager(settings.workspaces_root, settings.projects_root)
     await pre_manager.ensure_repo(project.slug, project.repo_url, default_branch="main")
     worktree = await pre_manager.create_worktree(project.slug, card.code, base_branch="main")
     stale_dir = worktree.worktree_path / ".kumido"
@@ -698,7 +699,7 @@ async def test_cleanup_worktree_job_removes_card_worktree(
     source_repo = _create_source_repo(tmp_path)
     project, card = await _seed_card(session_factory, source_repo)
     settings = _worker_settings(tmp_path, test_database_url, test_redis_url)
-    manager = GitWorktreeManager(settings.workspaces_root)
+    manager = GitWorktreeManager(settings.workspaces_root, settings.projects_root)
     await manager.ensure_repo(project.slug, project.repo_url, default_branch="main")
     info = await manager.create_worktree(project.slug, card.code, base_branch="main")
     assert info.worktree_path.is_dir()
@@ -709,3 +710,27 @@ async def test_cleanup_worktree_job_removes_card_worktree(
     finally:
         await deps.engine.dispose()
     assert not info.worktree_path.exists()
+    assert _git(source_repo, "branch", "--list", "kumido/kmd-1").strip() == ""
+
+
+async def test_cleanup_worktree_job_keeps_branch_when_requested(
+    tmp_path: Path,
+    test_database_url: str,
+    test_redis_url: str,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    source_repo = _create_source_repo(tmp_path)
+    project, card = await _seed_card(session_factory, source_repo)
+    settings = _worker_settings(tmp_path, test_database_url, test_redis_url)
+    manager = GitWorktreeManager(settings.workspaces_root, settings.projects_root)
+    await manager.ensure_repo(project.slug, project.repo_url, default_branch="main")
+    info = await manager.create_worktree(project.slug, card.code, base_branch="main")
+    assert info.worktree_path.is_dir()
+
+    deps: WorkerDependencies = build_worker_dependencies(settings, runner=_NoopRunner())
+    try:
+        await cleanup_card_worktree({"deps": deps}, card.id, True)
+    finally:
+        await deps.engine.dispose()
+    assert not info.worktree_path.exists()
+    assert _git(source_repo, "branch", "--list", "kumido/kmd-1").strip() != ""
