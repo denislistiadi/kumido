@@ -166,6 +166,78 @@ class GitWorktreeManager:
                 )
         return WorktreeInfo(repo_path, worktree_path, branch_name)
 
+    async def create_inspection_worktree(
+        self,
+        slug: str,
+        worktree_key: str,
+        *,
+        source: str,
+        default_branch: str = "main",
+    ) -> Path:
+        """Create a detached read-only inspection worktree without a local branch."""
+        _validate_name("project slug", slug)
+        _validate_name("worktree key", worktree_key)
+        _validate_branch_name("default branch", default_branch)
+        repo_path = self._resolve_repo_path(slug, source)
+        worktree_path = self._workspaces_root / slug / "worktrees" / worktree_key
+        async with self._lock_for(slug):
+            if not await asyncio.to_thread(repo_path.is_dir):
+                raise WorktreeError(f"Repository is not initialized: {repo_path}")
+            if not await self._ref_exists(
+                repo_path, f"refs/heads/{default_branch}"
+            ):
+                raise WorktreeError(
+                    f"Default branch {default_branch!r} not found in {repo_path}"
+                )
+            self._ensure_exclude(repo_path)
+            if await asyncio.to_thread(worktree_path.exists):
+                await self._remove_inspection_path(repo_path, worktree_path)
+            await asyncio.to_thread(worktree_path.parent.mkdir, parents=True, exist_ok=True)
+            result = await execute_git(
+                repo_path,
+                "worktree",
+                "add",
+                "--detach",
+                str(worktree_path),
+                default_branch,
+            )
+            if not result.ok:
+                raise WorktreeError(result.failure_message())
+        return worktree_path
+
+    async def remove_inspection_worktree(
+        self,
+        slug: str,
+        worktree_key: str,
+        *,
+        source: str,
+    ) -> None:
+        """Remove a detached inspection worktree and leave all branches untouched."""
+        _validate_name("project slug", slug)
+        _validate_name("worktree key", worktree_key)
+        repo_path = self._resolve_repo_path(slug, source)
+        worktree_path = self._workspaces_root / slug / "worktrees" / worktree_key
+        async with self._lock_for(slug):
+            if await asyncio.to_thread(worktree_path.exists):
+                should_prune = await asyncio.to_thread(repo_path.is_dir)
+                if should_prune:
+                    await self._remove_inspection_path(repo_path, worktree_path)
+                else:
+                    await asyncio.to_thread(shutil.rmtree, worktree_path, True)
+            if await asyncio.to_thread(repo_path.is_dir):
+                await self._run_git(repo_path, "worktree", "prune")
+
+    async def _remove_inspection_path(self, repo_path: Path, worktree_path: Path) -> None:
+        result = await execute_git(
+            repo_path,
+            "worktree",
+            "remove",
+            "--force",
+            str(worktree_path),
+        )
+        if not result.ok and await asyncio.to_thread(worktree_path.exists):
+            await asyncio.to_thread(shutil.rmtree, worktree_path, True)
+
     async def get_diff(
         self,
         slug: str,

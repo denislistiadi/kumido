@@ -295,6 +295,64 @@ async def test_local_repo_rejects_paths_outside_projects_root(tmp_path: Path) ->
         await manager.ensure_repo("demo", "../outside-repo", default_branch="main")
 
 
+async def test_inspection_worktree_is_detached_and_leaves_branches_untouched(
+    tmp_path: Path,
+) -> None:
+    source_repo = _create_repo(tmp_path / "source-repo")
+    main_sha = _git(source_repo, "rev-parse", "main").strip()
+    _git(source_repo, "checkout", "-b", "feature-only")
+    (source_repo / "README.md").write_text("feature line\n", encoding="utf-8")
+    _git(source_repo, "commit", "-am", "feature commit")
+    _git(source_repo, "checkout", "main")
+    branches_before = _git(
+        source_repo, "for-each-ref", "--format=%(refname:short)", "refs/heads"
+    )
+
+    manager = GitWorktreeManager(tmp_path / "workspaces")
+    source = source_repo.as_uri()
+    await manager.ensure_repo("demo", source, default_branch="main")
+    worktree = await manager.create_inspection_worktree(
+        "demo",
+        "plan-abc123",
+        source=source,
+        default_branch="main",
+    )
+
+    assert worktree == tmp_path / "workspaces" / "demo" / "worktrees" / "plan-abc123"
+    assert _git(worktree, "rev-parse", "--abbrev-ref", "HEAD").strip() == "HEAD"
+    assert _git(worktree, "rev-parse", "HEAD").strip() == main_sha
+    assert "feature line" not in (worktree / "README.md").read_text(encoding="utf-8")
+    metadata = worktree / ".kumido"
+    metadata.mkdir()
+    (metadata / "plan.json").write_text('{"summary": "x"}', encoding="utf-8")
+    assert _git(worktree, "status", "--porcelain").strip() == ""
+
+    await manager.remove_inspection_worktree(
+        "demo",
+        "plan-abc123",
+        source=source,
+    )
+
+    assert not worktree.exists()
+    assert (
+        _git(
+            tmp_path / "workspaces" / "demo" / "repo.git",
+            "for-each-ref",
+            "--format=%(refname:short)",
+            "refs/heads",
+        )
+        == branches_before
+    )
+
+    with pytest.raises(WorktreeError, match="Default branch"):
+        await manager.create_inspection_worktree(
+            "demo",
+            "plan-missing",
+            source=source,
+            default_branch="missing",
+        )
+
+
 async def test_rejects_unsafe_slug_and_card_code(tmp_path: Path) -> None:
     manager = GitWorktreeManager(tmp_path / "workspaces")
 
