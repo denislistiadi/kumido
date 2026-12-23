@@ -19,6 +19,17 @@ export interface Project {
   updated_at: string | null;
 }
 
+export interface ProjectDirectory {
+  name: string;
+  path: string;
+  is_git_repo: boolean;
+  default_branch: string | null;
+  has_commits: boolean;
+  is_dirty: boolean;
+}
+
+export type ApproveMode = "keep_branch" | "merge";
+
 export interface WorkflowTransitions {
   manual: string[];
   on_pass: string | null;

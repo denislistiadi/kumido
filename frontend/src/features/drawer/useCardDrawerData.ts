@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/lib/apiClient";
-import type { AgentRun, Card, CardDetail, CardDiff } from "@/lib/types";
+import type { AgentRun, ApproveMode, Card, CardDetail, CardDiff } from "@/lib/types";
 
 function hasActiveRun(detail: CardDetail | undefined): boolean {
   const status = detail?.latest_run?.status;
@@ -41,8 +41,9 @@ export function useCancelRun(cardId: string) {
 export function useApproveCard(cardId: string) {
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: () => api.post<Card>(`/api/cards/${encodeURIComponent(cardId)}/approve`),
+  return useMutation<Card, Error, ApproveMode>({
+    mutationFn: (mode) =>
+      api.post<Card>(`/api/cards/${encodeURIComponent(cardId)}/approve`, { mode }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["cardDetail", cardId] });
       void queryClient.invalidateQueries({ queryKey: ["cards"] });

@@ -24,7 +24,7 @@ import {
   useCardDetail,
 } from "@/features/drawer/useCardDrawerData";
 import { errorMessage } from "@/lib/apiClient";
-import type { AgentRun, Workflow, WorkflowColumn } from "@/lib/types";
+import type { AgentRun, ApproveMode, Workflow, WorkflowColumn } from "@/lib/types";
 
 interface CardDrawerProps {
   cardId: string;
@@ -123,10 +123,16 @@ export function CardDrawer({ cardId, workflow, onClose }: CardDrawerProps) {
     });
   }
 
-  function handleApprove() {
+  function handleApprove(mode: ApproveMode) {
     setActionError(null);
-    approveCard.mutate(undefined, {
-      onSuccess: () => toast.success("Card approved and merged"),
+    approveCard.mutate(mode, {
+      onSuccess: () => {
+        toast.success(
+          mode === "merge"
+            ? "Card approved and merged into default branch"
+            : "Card approved with branch kept",
+        );
+      },
       onError: (error) => {
         const message = errorMessage(error);
         setActionError(message);
@@ -158,6 +164,7 @@ export function CardDrawer({ cardId, workflow, onClose }: CardDrawerProps) {
               canApprove={canApprove}
               cancelPending={cancelRun.isPending}
               approvePending={approveCard.isPending}
+              approvingMode={approveCard.isPending ? approveCard.variables : null}
               onCancelRun={handleCancelRun}
               onApprove={handleApprove}
               onClose={onClose}
@@ -198,7 +205,11 @@ export function CardDrawer({ cardId, workflow, onClose }: CardDrawerProps) {
                   <LiveLogTab cardId={cardId} runs={card.runs} />
                 </TabsContent>
                 <TabsContent value="diff" className="h-full">
-                  <DiffTab cardId={cardId} active={activeRun !== null} />
+                  <DiffTab
+                    cardId={cardId}
+                    branchName={card.branch_name}
+                    active={activeRun !== null}
+                  />
                 </TabsContent>
                 <TabsContent value="handoff" className="h-full">
                   <HandoffTab handoffs={card.handoffs} />

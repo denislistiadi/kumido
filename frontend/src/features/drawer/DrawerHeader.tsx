@@ -1,13 +1,11 @@
-import { Check, Copy, GitBranch, GitMerge, Square, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { GitBranch, GitMerge, Loader2, Square, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SheetTitle } from "@/components/ui/sheet";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { BranchCopyButton } from "@/features/drawer/BranchCopyButton";
 import { deriveCardStatus, type CardStatus } from "@/features/board/cardStatus";
-import type { AgentRun, CardDetail, WorkflowColumn } from "@/lib/types";
+import type { AgentRun, ApproveMode, CardDetail, WorkflowColumn } from "@/lib/types";
 
 interface DrawerHeaderProps {
   card: CardDetail;
@@ -16,12 +14,11 @@ interface DrawerHeaderProps {
   canApprove: boolean;
   cancelPending: boolean;
   approvePending: boolean;
+  approvingMode: ApproveMode | null;
   onCancelRun: () => void;
-  onApprove: () => void;
+  onApprove: (mode: ApproveMode) => void;
   onClose: () => void;
 }
-
-type CopyState = "idle" | "copied" | "failed";
 
 const statusVariants: Record<CardStatus, "running" | "blocked" | "ready"> = {
   RUNNING: "running",
@@ -36,55 +33,16 @@ export function DrawerHeader({
   canApprove,
   cancelPending,
   approvePending,
+  approvingMode,
   onCancelRun,
   onApprove,
   onClose,
 }: DrawerHeaderProps) {
   const status = deriveCardStatus(card, column);
-  const [copyState, setCopyState] = useState<CopyState>("idle");
-  const copyTimerRef = useRef<number | null>(null);
   const branchName = card.branch_name;
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
-
-  async function copyBranch() {
-    if (branchName === null) {
-      return;
-    }
-    try {
-      if (typeof navigator.clipboard?.writeText !== "function") {
-        throw new Error("Clipboard unavailable");
-      }
-      await navigator.clipboard.writeText(branchName);
-      setCopyState("copied");
-      toast.success("Branch copied", { description: branchName });
-    } catch {
-      setCopyState("failed");
-      toast.error("Copy failed");
-    }
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current);
-    }
-    copyTimerRef.current = window.setTimeout(() => {
-      setCopyState("idle");
-      copyTimerRef.current = null;
-    }, 1600);
-  }
 
   const statusLabel = status ?? column?.label.toUpperCase() ?? "CARD";
   const statusVariant = status !== null ? statusVariants[status] : "neutral";
-  const copyTitle =
-    copyState === "copied"
-      ? "Copied"
-      : copyState === "failed"
-        ? "Copy failed"
-        : "Copy branch name";
 
   return (
     <header className="sticky top-0 z-10 shrink-0 bg-card px-5 pb-3 pt-4">
@@ -96,45 +54,7 @@ export function DrawerHeader({
           <Badge variant={statusVariant}>{statusLabel}</Badge>
 
           {branchName !== null && branchName.length > 0 ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => void copyBranch()}
-                  aria-label={`Copy branch name ${branchName}`}
-                  title={copyTitle}
-                  className="h-6 max-w-full min-w-0 justify-start gap-1 px-1.5 font-mono text-xs font-normal text-ink-secondary hover:text-foreground"
-                >
-                  <GitBranch
-                    size={12}
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                    className="shrink-0"
-                  />
-                  <span className="truncate">{branchName}</span>
-                  {copyState === "copied" ? (
-                    <Check
-                      size={12}
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                      className="shrink-0 text-status-pass-fg"
-                    />
-                  ) : (
-                    <Copy size={12} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
-                  )}
-                  <span className="sr-only" aria-live="polite">
-                    {copyState === "copied"
-                      ? "Branch name copied"
-                      : copyState === "failed"
-                        ? "Copy failed"
-                        : ""}
-                  </span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{copyTitle}</TooltipContent>
-            </Tooltip>
+            <BranchCopyButton branchName={branchName} />
           ) : null}
         </div>
 
@@ -167,10 +87,33 @@ export function DrawerHeader({
             {cancelPending ? "Stopping" : "Stop Run"}
           </Button>
         ) : canApprove ? (
-          <Button size="sm" onClick={onApprove} disabled={approvePending} className="shrink-0">
-            <GitMerge size={14} strokeWidth={1.75} aria-hidden="true" />
-            {approvePending ? "Approving" : "Approve & Merge"}
-          </Button>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => onApprove("keep_branch")}
+              disabled={approvePending}
+            >
+              {approvingMode === "keep_branch" ? (
+                <Loader2 size={12} strokeWidth={1.75} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <GitBranch size={12} strokeWidth={1.75} aria-hidden="true" />
+              )}
+              {approvingMode === "keep_branch" ? "Approving" : "Approve (Keep Branch)"}
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => onApprove("merge")}
+              disabled={approvePending}
+            >
+              {approvingMode === "merge" ? (
+                <Loader2 size={12} strokeWidth={1.75} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <GitMerge size={14} strokeWidth={1.75} aria-hidden="true" />
+              )}
+              {approvingMode === "merge" ? "Approving" : "Approve & Merge"}
+            </Button>
+          </div>
         ) : null}
       </div>
     </header>
