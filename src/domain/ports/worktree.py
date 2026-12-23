@@ -33,6 +33,23 @@ class WorktreeManager(Protocol):
         base_branch: str = "main",
     ) -> WorktreeInfo: ...
 
+    async def create_inspection_worktree(
+        self,
+        slug: str,
+        worktree_key: str,
+        *,
+        source: str,
+        default_branch: str = "main",
+    ) -> Path: ...
+
+    async def remove_inspection_worktree(
+        self,
+        slug: str,
+        worktree_key: str,
+        *,
+        source: str,
+    ) -> None: ...
+
     async def get_diff(
         self,
         slug: str,

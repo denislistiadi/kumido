@@ -7,6 +7,7 @@ from src.domain.entities.agent_run import AgentRun, AgentRunStatus
 from src.domain.entities.audit_event import AuditEvent
 from src.domain.entities.card import Card
 from src.domain.entities.handoff_report import HandoffReport
+from src.domain.entities.plan import Plan
 from src.domain.entities.project import Project
 
 
@@ -32,6 +33,18 @@ class CardRepository(Protocol):
     async def save(self, card: Card) -> Card: ...
 
     async def list_by_project(self, project_id: UUID) -> list[Card]: ...
+
+
+class PlanRepository(Protocol):
+    """Persistence contract for AI planner plans."""
+
+    async def get_by_id(self, plan_id: UUID) -> Plan | None: ...
+
+    async def get_for_update(self, plan_id: UUID) -> Plan | None: ...
+
+    async def save(self, plan: Plan) -> Plan: ...
+
+    async def list_by_project(self, project_id: UUID) -> list[Plan]: ...
 
 
 class AgentRunRepository(Protocol):

@@ -43,6 +43,27 @@ class RunNotFoundError(DomainError):
         super().__init__(f"Run not found: {run_id}")
 
 
+class PlanNotFoundError(DomainError):
+    """Raised when an AI planner plan cannot be found."""
+
+    def __init__(self, plan_id: UUID) -> None:
+        self.plan_id = plan_id
+        super().__init__(f"Plan not found: {plan_id}")
+
+
+class PlanStateError(DomainError):
+    """Raised when a plan action is not allowed in its current status."""
+
+    def __init__(self, plan_id: UUID, status: str, action: str) -> None:
+        self.plan_id = plan_id
+        self.status = status
+        super().__init__(f"Plan {plan_id} in status {status} cannot {action}")
+
+
+class PlanSelectionError(DomainError):
+    """Raised when an approval has no selected draft card to create."""
+
+
 class RunNotCancellableError(DomainError):
     """Raised when a terminal agent run is asked to cancel."""
 

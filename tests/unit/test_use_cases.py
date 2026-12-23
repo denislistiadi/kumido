@@ -113,9 +113,13 @@ class FakeJobQueue:
         self.cancelled_runs: list[UUID] = []
         self.cleanup_cards: list[UUID] = []
         self.cleanup_keep_branch: list[bool] = []
+        self.enqueued_plans: list[UUID] = []
 
     async def enqueue_agent_run(self, card_id: UUID, role_id: str) -> None:
         self.enqueued_agent_runs.append((card_id, role_id))
+
+    async def enqueue_planner_run(self, plan_id: UUID) -> None:
+        self.enqueued_plans.append(plan_id)
 
     async def request_cancel(self, run_id: UUID) -> None:
         self.cancelled_runs.append(run_id)

@@ -20,6 +20,7 @@ class AgentRunRequest:
     prompt: str
     worktree_path: Path
     timeout_seconds: float
+    require_handoff: bool = True
 
 
 @dataclass(frozen=True, slots=True)

@@ -30,5 +30,6 @@ class Card:
     worktree_path: str | None = None
     retry_count: int = 0
     is_blocked: bool = False
+    plan_id: UUID | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
