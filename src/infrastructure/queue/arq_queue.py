@@ -5,6 +5,7 @@ from uuid import UUID
 from arq.connections import ArqRedis, RedisSettings, create_pool
 
 LOG_CHANNEL_PREFIX = "kumido:logs:"
+PLAN_LOG_CHANNEL_PREFIX = "kumido:plan_logs:"
 CONTROL_CHANNEL_PREFIX = "kumido:control:"
 LOG_STREAM_EOF = "__kumido_stream_eof__"
 
@@ -12,6 +13,11 @@ LOG_STREAM_EOF = "__kumido_stream_eof__"
 def log_channel(run_id: UUID) -> str:
     """Return the Redis Pub/Sub channel carrying live log lines for a run."""
     return f"{LOG_CHANNEL_PREFIX}{run_id}"
+
+
+def plan_log_channel(plan_id: UUID) -> str:
+    """Return the Redis Pub/Sub channel carrying live planner log lines."""
+    return f"{PLAN_LOG_CHANNEL_PREFIX}{plan_id}"
 
 
 def control_channel(run_id: UUID) -> str:
@@ -41,6 +47,9 @@ class ArqJobQueue:
 
     async def enqueue_agent_run(self, card_id: UUID, role_id: str) -> None:
         await self._redis.enqueue_job("execute_agent_run", str(card_id), role_id)
+
+    async def enqueue_planner_run(self, plan_id: UUID) -> None:
+        await self._redis.enqueue_job("run_planner", str(plan_id))
 
     async def request_cancel(self, run_id: UUID) -> None:
         await self._redis.publish(control_channel(run_id), "cancel")

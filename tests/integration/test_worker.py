@@ -1,6 +1,7 @@
 """Integration tests for the ARQ worker, Redis Pub/Sub, and orphan recovery."""
 
 import asyncio
+import json
 import subprocess
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -14,20 +15,25 @@ import pytest
 import redis.asyncio as aioredis
 from arq.connections import ArqRedis, create_pool
 from redis.asyncio import Redis
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.config import Settings, get_settings
 from src.domain.entities.agent_run import AgentRun, AgentRunStatus
 from src.domain.entities.card import Card
+from src.domain.entities.plan import Plan, PlanDraftCard, PlanStatus
 from src.domain.entities.project import Project
 from src.domain.errors import RunnerCancelledError
 from src.domain.handoff import HandoffFinding, HandoffPayload, Verdict
 from src.domain.ports.runner import AgentRunRequest, AgentRunResult, LogCallback
+from src.infrastructure.db.mappers import audit_event_to_domain
+from src.infrastructure.db.models import AuditEventModel
 from src.infrastructure.db.repositories import (
     SqlAgentRunRepository,
     SqlAuditEventRepository,
     SqlCardRepository,
     SqlHandoffReportRepository,
+    SqlPlanRepository,
     SqlProjectRepository,
 )
 from src.infrastructure.git.worktree_manager import GitWorktreeManager
@@ -36,14 +42,17 @@ from src.infrastructure.queue.arq_queue import (
     ArqJobQueue,
     control_channel,
     log_channel,
+    plan_log_channel,
     redis_settings_from_url,
 )
+from src.infrastructure.queue.planner_worker import recover_orphaned_plans
 from src.infrastructure.queue.worker import (
     WorkerDependencies,
     build_worker,
     build_worker_dependencies,
     cleanup_card_worktree,
     execute_agent_run,
+    run_planner,
     worker_startup,
 )
 
@@ -734,3 +743,396 @@ async def test_cleanup_worktree_job_keeps_branch_when_requested(
         await deps.engine.dispose()
     assert not info.worktree_path.exists()
     assert _git(source_repo, "branch", "--list", "kumido/kmd-1").strip() != ""
+
+_PLANNER_PLAN_DOCUMENT: dict[str, object] = {
+    "summary": "Add CSV export through a serializer and route update.",
+    "tasks": [
+        {
+            "title": "Render CSV rows",
+            "brief": "Write report rows as CSV in src/report/export.py.",
+            "acceptance_criteria": ["Header row present"],
+            "target_files": ["src/report/export.py"],
+            "order": 2,
+        },
+        {
+            "title": "Add export route",
+            "brief": "Expose CSV responses from the export endpoint.",
+            "acceptance_criteria": ["Endpoint returns text/csv"],
+            "target_files": ["src/api/export.py"],
+            "order": 1,
+        },
+    ],
+}
+
+
+async def _seed_plan(
+    session_factory: async_sessionmaker[AsyncSession],
+    repo_path: Path,
+    *,
+    status: PlanStatus = PlanStatus.DRAFTING,
+    **overrides: object,
+) -> tuple[Project, Plan]:
+    async with session_factory() as session:
+        project = await SqlProjectRepository(session).save(
+            Project(
+                id=uuid4(),
+                name="Demo",
+                slug="demo",
+                repo_url=str(repo_path),
+            )
+        )
+        values: dict[str, object] = {
+            "id": uuid4(),
+            "project_id": project.id,
+            "prompt": "Add CSV export to the reporting endpoint.",
+            "status": status,
+        }
+        values.update(overrides)
+        plan = await SqlPlanRepository(session).save(
+            Plan(**values)  # type: ignore[arg-type]
+        )
+        await session.commit()
+    return project, plan
+
+
+async def _read_plan(
+    session_factory: async_sessionmaker[AsyncSession],
+    plan_id: UUID,
+) -> Plan | None:
+    async with session_factory() as session:
+        return await SqlPlanRepository(session).get_by_id(plan_id)
+
+
+async def _plan_audit_events(
+    session_factory: async_sessionmaker[AsyncSession],
+    plan_id: UUID,
+) -> list[object]:
+    async with session_factory() as session:
+        models = await session.scalars(
+            select(AuditEventModel).order_by(AuditEventModel.created_at.asc())
+        )
+        events = [audit_event_to_domain(model) for model in models.all()]
+    return [event for event in events if event.metadata.get("plan_id") == str(plan_id)]
+
+
+class _PlannerRunner:
+    def __init__(
+        self,
+        document: dict[str, object] | None = None,
+        *,
+        raw_document: str | None = None,
+        exit_code: int = 0,
+        lines: tuple[str, ...] = ("inspecting repository", "drafting cards"),
+    ) -> None:
+        self.document = document
+        self.raw_document = raw_document
+        self.exit_code = exit_code
+        self.lines = lines
+        self.requests: list[AgentRunRequest] = []
+        self.detached_branches: list[str] = []
+
+    async def run(
+        self,
+        request: AgentRunRequest,
+        *,
+        on_log: LogCallback | None = None,
+        cancel_event: asyncio.Event | None = None,
+    ) -> AgentRunResult:
+        self.requests.append(request)
+        assert request.role_id == "planner"
+        assert request.require_handoff is False
+        assert request.timeout_seconds == 300
+        assert request.model == "opencode/deepseek-v4.1-flash-free"
+        assert not (request.worktree_path / ".kumido" / "handoff.json").exists()
+        self.detached_branches.append(
+            _git(request.worktree_path, "rev-parse", "--abbrev-ref", "HEAD").strip()
+        )
+        if on_log is not None:
+            for line in self.lines:
+                await on_log(line)
+        if self.raw_document is not None:
+            metadata = request.worktree_path / ".kumido"
+            metadata.mkdir(exist_ok=True)
+            (metadata / "plan.json").write_text(self.raw_document, encoding="utf-8")
+        elif self.document is not None:
+            metadata = request.worktree_path / ".kumido"
+            metadata.mkdir(exist_ok=True)
+            (metadata / "plan.json").write_text(
+                json.dumps(self.document),
+                encoding="utf-8",
+            )
+        return AgentRunResult(
+            exit_code=self.exit_code,
+            verdict=Verdict.PASS if self.exit_code == 0 else Verdict.FAIL,
+            handoff=None,
+            diagnostic=None,
+            duration_seconds=0.05,
+        )
+
+
+async def _published_plan_messages(
+    test_redis_url: str,
+    channel: str,
+    action: Callable[[], Awaitable[None]],
+) -> list[str]:
+    subscriber: Redis = aioredis.from_url(test_redis_url, decode_responses=True)
+    pubsub = subscriber.pubsub()
+    await pubsub.subscribe(channel)
+    confirmation = await pubsub.get_message(ignore_subscribe_messages=False, timeout=2)
+    assert confirmation is not None
+    published: list[str] = []
+    try:
+        await action()
+        while True:
+            message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=0.1)
+            if message is None:
+                break
+            if message.get("type") == "message":
+                published.append(str(message["data"]))
+    finally:
+        await pubsub.aclose()
+        await subscriber.aclose()
+    return published
+
+
+async def test_worker_planner_generates_reviewable_plan_in_inspection_worktree(
+    tmp_path: Path,
+    test_database_url: str,
+    test_redis_url: str,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    source_repo = _create_source_repo(tmp_path)
+    _, plan = await _seed_plan(session_factory, source_repo)
+    settings = _worker_settings(tmp_path, test_database_url, test_redis_url)
+    runner = _PlannerRunner(_PLANNER_PLAN_DOCUMENT)
+    deps = build_worker_dependencies(
+        settings,
+        runner=runner,
+        log_flush_interval_seconds=0.05,
+    )
+    redis_pool: ArqRedis = await create_pool(redis_settings_from_url(test_redis_url))
+    channel = plan_log_channel(plan.id)
+    try:
+        published = await _published_plan_messages(
+            test_redis_url,
+            channel,
+            lambda: run_planner({"deps": deps, "redis": redis_pool}, str(plan.id)),
+        )
+    finally:
+        await redis_pool.aclose()
+        await deps.engine.dispose()
+
+    assert len(runner.requests) == 1
+    request = runner.requests[0]
+    assert runner.detached_branches == ["HEAD"]
+    assert request.worktree_path == (
+        tmp_path / "workspaces" / "demo" / "worktrees" / f"plan-{plan.id.hex[:16]}"
+    )
+    assert not request.worktree_path.exists()
+    assert _git(source_repo, "status", "--porcelain").strip() == ""
+    branches = _git(
+        source_repo,
+        "for-each-ref",
+        "--format=%(refname:short)",
+        "refs/heads",
+    ).splitlines()
+    assert branches == ["main"]
+
+    assert published[:2] == ["inspecting repository", "drafting cards"]
+    assert published[-1] == LOG_STREAM_EOF
+
+    saved = await _read_plan(session_factory, plan.id)
+    assert saved is not None
+    assert saved.status is PlanStatus.READY_FOR_REVIEW
+    assert saved.summary == "Add CSV export through a serializer and route update."
+    assert [draft.title for draft in saved.draft_cards] == [
+        "Add export route",
+        "Render CSV rows",
+    ]
+    assert [draft.order for draft in saved.draft_cards] == [1, 2]
+    assert all(draft.selected for draft in saved.draft_cards)
+    assert saved.draft_cards[0].acceptance_criteria == ["Endpoint returns text/csv"]
+    assert saved.draft_cards[1].target_files == ["src/report/export.py"]
+    assert saved.error_message is None
+    assert "inspecting repository" in saved.log_text
+    assert "drafting cards" in saved.log_text
+
+    audits = await _plan_audit_events(session_factory, plan.id)
+    assert len(audits) == 1
+    assert audits[0].event_type == "plan.generated"
+    assert audits[0].actor == "agent:planner"
+    assert audits[0].metadata["task_count"] == 2
+    assert audits[0].metadata["status"] == "READY_FOR_REVIEW"
+    assert audits[0].metadata["role_id"] == "planner"
+    assert audits[0].metadata["model_used"] == "opencode/deepseek-v4.1-flash-free"
+    assert audits[0].metadata["prompt_snapshot"] == request.prompt
+    assert audits[0].metadata["exit_code"] == 0
+    assert audits[0].metadata["duration_seconds"] >= 0
+    assert audits[0].metadata["commit_sha"] is None
+
+
+async def test_worker_planner_revision_prompt_contains_prior_plan_and_feedback(
+    tmp_path: Path,
+    test_database_url: str,
+    test_redis_url: str,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    source_repo = _create_source_repo(tmp_path)
+    _, plan = await _seed_plan(
+        session_factory,
+        source_repo,
+        summary="Old plan summary",
+        revision_count=1,
+        feedback_history=["Split the API and UI work."],
+        draft_cards=[
+            PlanDraftCard(
+                id=uuid4(),
+                title="Old draft title",
+                brief="Old draft brief.",
+                order=1,
+            )
+        ],
+    )
+    settings = _worker_settings(tmp_path, test_database_url, test_redis_url)
+    runner = _PlannerRunner(_PLANNER_PLAN_DOCUMENT)
+    deps = build_worker_dependencies(
+        settings,
+        runner=runner,
+        log_flush_interval_seconds=0.05,
+    )
+    redis_pool: ArqRedis = await create_pool(redis_settings_from_url(test_redis_url))
+    try:
+        await run_planner({"deps": deps, "redis": redis_pool}, str(plan.id))
+    finally:
+        await redis_pool.aclose()
+        await deps.engine.dispose()
+
+    prompt = runner.requests[0].prompt
+    assert "# Previous Draft Plan" in prompt
+    assert "Old plan summary" in prompt
+    assert "Old draft title" in prompt
+    assert "# Human Revision Feedback" in prompt
+    assert "Split the API and UI work." in prompt
+
+    saved = await _read_plan(session_factory, plan.id)
+    assert saved is not None
+    assert saved.status is PlanStatus.READY_FOR_REVIEW
+    assert saved.revision_count == 1
+    assert saved.feedback_history == ["Split the API and UI work."]
+    assert [draft.title for draft in saved.draft_cards] == [
+        "Add export route",
+        "Render CSV rows",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("document", "raw_document", "exit_code", "expected_error"),
+    [
+        (None, None, 0, "did not write .kumido/plan.json"),
+        (None, '{"summary": "Plan", "tasks": []}', 0, "Invalid .kumido/plan.json"),
+        (_PLANNER_PLAN_DOCUMENT, None, 7, "exited with code 7"),
+    ],
+)
+async def test_worker_planner_marks_failed_for_missing_invalid_or_nonzero_output(
+    tmp_path: Path,
+    test_database_url: str,
+    test_redis_url: str,
+    session_factory: async_sessionmaker[AsyncSession],
+    document: dict[str, object] | None,
+    raw_document: str | None,
+    exit_code: int,
+    expected_error: str,
+) -> None:
+    source_repo = _create_source_repo(tmp_path)
+    _, plan = await _seed_plan(session_factory, source_repo)
+    settings = _worker_settings(tmp_path, test_database_url, test_redis_url)
+    runner = _PlannerRunner(
+        document,
+        raw_document=raw_document,
+        exit_code=exit_code,
+        lines=("starting inspection",),
+    )
+    deps = build_worker_dependencies(
+        settings,
+        runner=runner,
+        log_flush_interval_seconds=0.05,
+    )
+    redis_pool: ArqRedis = await create_pool(redis_settings_from_url(test_redis_url))
+    channel = plan_log_channel(plan.id)
+    try:
+        published = await _published_plan_messages(
+            test_redis_url,
+            channel,
+            lambda: run_planner({"deps": deps, "redis": redis_pool}, str(plan.id)),
+        )
+    finally:
+        await redis_pool.aclose()
+        await deps.engine.dispose()
+
+    assert not runner.requests[0].worktree_path.exists()
+    assert published[0] == "starting inspection"
+    assert any(line.startswith("[error]") for line in published)
+    assert published[-1] == LOG_STREAM_EOF
+
+    saved = await _read_plan(session_factory, plan.id)
+    assert saved is not None
+    assert saved.status is PlanStatus.FAILED
+    assert saved.error_message is not None
+    assert expected_error in saved.error_message
+    assert "starting inspection" in saved.log_text
+    assert "[error]" in saved.log_text
+
+    audits = await _plan_audit_events(session_factory, plan.id)
+    assert len(audits) == 1
+    assert audits[0].event_type == "plan.failed"
+    assert audits[0].metadata["status"] == "FAILED"
+    assert expected_error in audits[0].metadata["error"]
+    assert audits[0].metadata["role_id"] == "planner"
+    assert audits[0].metadata["model_used"] == "opencode/deepseek-v4.1-flash-free"
+    assert audits[0].metadata["prompt_snapshot"] == runner.requests[0].prompt
+    assert audits[0].metadata["exit_code"] == exit_code
+    assert audits[0].metadata["duration_seconds"] >= 0
+    assert audits[0].metadata["commit_sha"] is None
+
+
+async def test_worker_startup_recovers_orphaned_plans(
+    tmp_path: Path,
+    test_database_url: str,
+    test_redis_url: str,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    source_repo = _create_source_repo(tmp_path)
+    project, drafting = await _seed_plan(session_factory, source_repo)
+    async with session_factory() as session:
+        ready = await SqlPlanRepository(session).save(
+            Plan(
+                id=uuid4(),
+                project_id=project.id,
+                prompt="Already reviewed plan",
+                status=PlanStatus.READY_FOR_REVIEW,
+                summary="Reviewed plan",
+                draft_cards=[
+                    PlanDraftCard(id=uuid4(), title="Task", brief="Brief.", order=1)
+                ],
+            )
+        )
+        await session.commit()
+
+    settings = _worker_settings(tmp_path, test_database_url, test_redis_url)
+    deps = build_worker_dependencies(settings, runner=_NoopRunner())
+    try:
+        await worker_startup({"deps": deps})
+    finally:
+        await deps.engine.dispose()
+
+    recovered = await _read_plan(session_factory, drafting.id)
+    assert recovered is not None
+    assert recovered.status is PlanStatus.FAILED
+    assert recovered.error_message == "Planner worker restarted before completion"
+
+    untouched = await _read_plan(session_factory, ready.id)
+    assert untouched is not None
+    assert untouched.status is PlanStatus.READY_FOR_REVIEW
+    assert untouched.summary == "Reviewed plan"
+    assert untouched.error_message is None
+    assert await recover_orphaned_plans(session_factory) == 0

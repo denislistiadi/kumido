@@ -52,6 +52,10 @@ from src.infrastructure.queue.arq_queue import (
     log_channel,
     redis_settings_from_url,
 )
+from src.infrastructure.queue.planner_worker import (
+    execute_planner_job,
+    recover_orphaned_plans,
+)
 from src.infrastructure.queue.prompt_builder import AgentPromptBuilder
 from src.infrastructure.runners.opencode import OpenCodeCliRunner
 
@@ -144,7 +148,7 @@ def build_worker(
         default=300,
     )
     return Worker(
-        functions=[execute_agent_run, cleanup_card_worktree],
+        functions=[execute_agent_run, run_planner, cleanup_card_worktree],
         redis_settings=redis_settings_from_url(deps.settings.redis_url),
         on_startup=worker_startup,
         on_shutdown=worker_shutdown,
@@ -163,11 +167,13 @@ async def worker_startup(ctx: dict[str, Any]) -> None:
     """Recover orphaned RUNNING runs before the worker starts polling jobs."""
     deps = _get_deps(ctx)
     recovered = await recover_orphaned_runs(deps.session_factory)
+    recovered_plans = await recover_orphaned_plans(deps.session_factory)
     structlog.get_logger("kumido.worker").info(
         "worker.started",
         app_env=deps.settings.app_env,
         max_concurrency=deps.settings.max_concurrency,
         recovered_runs=recovered,
+        recovered_plans=recovered_plans,
     )
 
 
@@ -223,6 +229,18 @@ async def execute_agent_run(
     resolved_card_id = card_id if isinstance(card_id, UUID) else UUID(str(card_id))
     async with deps.semaphore:
         await _execute_agent_run(deps, redis, resolved_card_id, role_id)
+
+
+async def run_planner(
+    ctx: dict[str, Any],
+    plan_id: str | UUID,
+) -> None:
+    """Execute one AI planner job inside the worker concurrency limit."""
+    deps = _get_deps(ctx)
+    redis = _get_redis(ctx)
+    resolved_plan_id = plan_id if isinstance(plan_id, UUID) else UUID(str(plan_id))
+    async with deps.semaphore:
+        await execute_planner_job(deps, redis, resolved_plan_id)
 
 
 async def _execute_agent_run(
