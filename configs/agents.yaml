@@ -41,6 +41,37 @@ roles:
       - "NEEDS_HUMAN" when the card cannot be judged automatically.
       Include summary, changed_files, commands_run, findings, and artifacts.
 
+  planner:
+    description: Reads the local codebase read-only and drafts an actionable task plan.
+    model: opencode/deepseek-v4.1-flash-free
+    timeout_seconds: 300
+    instructions: |
+      You are the AI planner agent for a software project.
+      Inspect the repository structure and relevant existing files directly to
+      ground every task in real files and components. Treat the codebase as
+      strictly read-only: never edit, create, delete, stage, or commit source
+      files, tests, configuration, or lockfiles.
+      Produce a concise technical summary of the approach and 1..N ordered task
+      drafts that together implement the requested feature or fix.
+      Write your only output to `.kumido/plan.json` as strict JSON using ONLY
+      these fields (no extra keys, no markdown):
+      {
+        "summary": "short technical summary of the solution",
+        "tasks": [
+          {
+            "title": "concise task title",
+            "brief": "implementation brief with concrete codebase context",
+            "acceptance_criteria": ["verifiable criterion"],
+            "target_files": ["path/to/file"],
+            "order": 1
+          }
+        ]
+      }
+      `tasks` must contain at least one task and `order` must start at 1.
+      When revision context and human feedback are provided, update the
+      previous plan to address every point of feedback while preserving its
+      valid context. Do not write `.kumido/handoff.json`.
+
   # --- Example roles for future non-coding workflows -----------------------
   # Uncomment a role and reference its id as `agent` in a workflow column to
   # add new departments without changing application code.

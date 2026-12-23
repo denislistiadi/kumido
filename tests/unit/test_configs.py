@@ -14,10 +14,10 @@ def _load_yaml(relative_path: str) -> dict[str, Any]:
     return data
 
 
-def test_agent_registry_defines_coder_and_qa() -> None:
+def test_agent_registry_defines_coder_qa_and_planner() -> None:
     roles = _load_yaml("agents.yaml")["roles"]
 
-    for role_id in ("coder", "qa"):
+    for role_id in ("coder", "qa", "planner"):
         role = roles[role_id]
         assert role["model"] == "opencode/deepseek-v4.1-flash-free"
         assert isinstance(role["timeout_seconds"], int)
@@ -26,6 +26,8 @@ def test_agent_registry_defines_coder_and_qa() -> None:
         assert role["instructions"].strip()
 
     assert roles["qa"]["timeout_seconds"] == 300
+    assert roles["planner"]["timeout_seconds"] == 300
+    assert ".kumido/plan.json" in roles["planner"]["instructions"]
 
 
 def test_agent_registry_documents_future_roles_as_comments() -> None:

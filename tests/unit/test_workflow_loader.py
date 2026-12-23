@@ -30,7 +30,7 @@ def _write_workflow(root: Path, workflow_yaml: str, name: str = "custom") -> Non
 def test_loads_checked_in_agent_registry() -> None:
     registry = YAMLConfigLoader(CONFIGS_DIR).load_agent_registry()
 
-    assert set(registry.roles) == {"coder", "qa"}
+    assert set(registry.roles) == {"coder", "qa", "planner"}
     coder = registry.roles["coder"]
     assert coder.id == "coder"
     assert coder.model == "opencode/deepseek-v4.1-flash-free"
@@ -41,6 +41,13 @@ def test_loads_checked_in_agent_registry() -> None:
     assert qa.model == "opencode/deepseek-v4.1-flash-free"
     assert qa.timeout_seconds == 300
     assert "NEEDS_HUMAN" in qa.instructions
+
+    planner = registry.roles["planner"]
+    assert planner.model == "opencode/deepseek-v4.1-flash-free"
+    assert planner.timeout_seconds == 300
+    assert ".kumido/plan.json" in planner.instructions
+    assert "read-only" in planner.instructions.lower()
+    assert "Do not write `.kumido/handoff.json`" in planner.instructions
 
 
 def test_loads_checked_in_engineering_workflow() -> None:
