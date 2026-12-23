@@ -45,8 +45,17 @@ class ArqJobQueue:
     async def request_cancel(self, run_id: UUID) -> None:
         await self._redis.publish(control_channel(run_id), "cancel")
 
-    async def enqueue_worktree_cleanup(self, card_id: UUID) -> None:
-        await self._redis.enqueue_job("cleanup_card_worktree", str(card_id))
+    async def enqueue_worktree_cleanup(
+        self,
+        card_id: UUID,
+        *,
+        keep_branch: bool = False,
+    ) -> None:
+        await self._redis.enqueue_job(
+            "cleanup_card_worktree",
+            str(card_id),
+            keep_branch,
+        )
 
     async def aclose(self) -> None:
         """Close the underlying Redis connection pool."""

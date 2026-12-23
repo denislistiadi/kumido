@@ -6,11 +6,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from src.domain.approval import ApproveMode
 from src.domain.entities.agent_run import AgentRun, AgentRunStatus
 from src.domain.entities.card import Card
 from src.domain.entities.handoff_report import HandoffReport
 from src.domain.entities.project import Project
 from src.domain.handoff import HandoffPayload, Verdict
+from src.domain.ports.project_directories import ProjectDirectoryInfo
 from src.domain.workflow import ColumnMode, WorkflowDefinition
 
 
@@ -23,6 +25,29 @@ class CreateProjectRequest(BaseModel):
     card_prefix: str = Field(default="KMD", min_length=1)
     default_branch: str = Field(default="main", min_length=1)
     workflow_name: str = Field(default="engineering", min_length=1)
+
+
+class ProjectDirectoryResponse(BaseModel):
+    """One folder under PROJECTS_ROOT and its Git readiness."""
+
+    name: str
+    path: str
+    is_git_repo: bool
+    default_branch: str | None
+    has_commits: bool
+    is_dirty: bool
+
+
+class InitProjectGitRequest(BaseModel):
+    """Folder path relative to PROJECTS_ROOT to initialize as a Git repository."""
+
+    path: str = Field(min_length=1)
+
+
+class ApproveCardRequest(BaseModel):
+    """How approval should treat the card branch."""
+
+    mode: ApproveMode = ApproveMode.KEEP_BRANCH
 
 
 class ProjectResponse(BaseModel):
@@ -170,6 +195,17 @@ class CardDiffResponse(BaseModel):
     role_id: str | None
     commit_sha: str | None
     diff_text: str
+
+
+def project_directory_response(directory: ProjectDirectoryInfo) -> ProjectDirectoryResponse:
+    return ProjectDirectoryResponse(
+        name=directory.name,
+        path=directory.path,
+        is_git_repo=directory.is_git_repo,
+        default_branch=directory.default_branch,
+        has_commits=directory.has_commits,
+        is_dirty=directory.is_dirty,
+    )
 
 
 def project_response(project: Project) -> ProjectResponse:

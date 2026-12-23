@@ -11,4 +11,9 @@ class JobQueue(Protocol):
 
     async def request_cancel(self, run_id: UUID) -> None: ...
 
-    async def enqueue_worktree_cleanup(self, card_id: UUID) -> None: ...
+    async def enqueue_worktree_cleanup(
+        self,
+        card_id: UUID,
+        *,
+        keep_branch: bool = False,
+    ) -> None: ...

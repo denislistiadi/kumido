@@ -10,8 +10,11 @@ from src.application import (
     CancelRunUseCase,
     CreateCardUseCase,
     CreateProjectUseCase,
+    InitProjectGitUseCase,
+    ListProjectDirectoriesUseCase,
     MoveCardUseCase,
 )
+from src.domain.approval import ApproveMode
 from src.domain.entities.agent_run import AgentRun, AgentRunStatus
 from src.domain.entities.audit_event import AuditEvent
 from src.domain.entities.card import Card
@@ -24,7 +27,9 @@ from src.domain.errors import (
     ProjectNotFoundError,
     RunNotCancellableError,
     RunNotFoundError,
+    WorkingTreeDirtyError,
 )
+from src.domain.ports.project_directories import ProjectDirectoryInfo
 from src.domain.state_machine import WorkflowStateMachine
 from src.infrastructure.config_loader import YAMLConfigLoader
 
@@ -107,6 +112,7 @@ class FakeJobQueue:
         self.enqueued_agent_runs: list[tuple[UUID, str]] = []
         self.cancelled_runs: list[UUID] = []
         self.cleanup_cards: list[UUID] = []
+        self.cleanup_keep_branch: list[bool] = []
 
     async def enqueue_agent_run(self, card_id: UUID, role_id: str) -> None:
         self.enqueued_agent_runs.append((card_id, role_id))
@@ -114,8 +120,65 @@ class FakeJobQueue:
     async def request_cancel(self, run_id: UUID) -> None:
         self.cancelled_runs.append(run_id)
 
-    async def enqueue_worktree_cleanup(self, card_id: UUID) -> None:
+    async def enqueue_worktree_cleanup(
+        self,
+        card_id: UUID,
+        *,
+        keep_branch: bool = False,
+    ) -> None:
         self.cleanup_cards.append(card_id)
+        self.cleanup_keep_branch.append(keep_branch)
+
+
+class FakeProjectDirectoryGateway:
+    def __init__(self, directory: ProjectDirectoryInfo | None = None) -> None:
+        self.directory = directory
+        self.inspected: list[str] = []
+        self.initialized: list[str] = []
+        self.listed = 0
+
+    async def list_directories(self) -> list[ProjectDirectoryInfo]:
+        self.listed += 1
+        return [self.directory] if self.directory is not None else []
+
+    async def inspect_directory(self, path: str) -> ProjectDirectoryInfo:
+        self.inspected.append(path)
+        if self.directory is None:
+            raise AssertionError("unexpected inspect_directory call")
+        return self.directory
+
+    async def init_git(self, path: str) -> ProjectDirectoryInfo:
+        self.initialized.append(path)
+        if self.directory is None:
+            raise AssertionError("unexpected init_git call")
+        return self.directory
+
+
+class FakeBranchApprover:
+    def __init__(self, *, dirty: bool = False) -> None:
+        self.dirty = dirty
+        self.dirty_checks: list[tuple[str, str, str]] = []
+        self.merges: list[tuple[str, str, str, str]] = []
+
+    async def is_default_branch_dirty(
+        self,
+        slug: str,
+        source: str,
+        *,
+        default_branch: str,
+    ) -> bool:
+        self.dirty_checks.append((slug, source, default_branch))
+        return self.dirty
+
+    async def merge_card_branch(
+        self,
+        slug: str,
+        source: str,
+        branch_name: str,
+        *,
+        default_branch: str,
+    ) -> None:
+        self.merges.append((slug, source, branch_name, default_branch))
 
 
 def _state_machine() -> WorkflowStateMachine:
@@ -134,6 +197,42 @@ def _card(column_id: str = "backlog", **overrides: object) -> Card:
     }
     values.update(overrides)
     return Card(**values)  # type: ignore[arg-type]
+
+
+def _approval_use_case(
+    card: Card,
+    *,
+    repo_url: str = "demo-app",
+    default_branch: str = "main",
+) -> tuple[
+    ApproveCardUseCase,
+    FakeJobQueue,
+    FakeAuditEventRepository,
+    FakeBranchApprover,
+    FakeCardRepository,
+]:
+    projects = FakeProjectRepository()
+    projects.projects[card.project_id] = Project(
+        id=card.project_id,
+        name="Demo",
+        slug="demo",
+        repo_url=repo_url,
+        default_branch=default_branch,
+    )
+    cards = FakeCardRepository()
+    cards.cards[card.id] = card
+    audits = FakeAuditEventRepository()
+    queue = FakeJobQueue()
+    approver = FakeBranchApprover()
+    use_case = ApproveCardUseCase(
+        cards,
+        projects,
+        audits,
+        queue,
+        _state_machine(),
+        approver,
+    )
+    return use_case, queue, audits, approver, cards
 
 
 async def test_create_project_saves_and_records_audit() -> None:
@@ -167,6 +266,98 @@ async def test_create_project_rejects_blank_fields() -> None:
 
     with pytest.raises(InvalidInputError):
         await use_case.execute(" ", "demo", "git@example.com:demo.git")
+
+
+async def test_create_project_validates_and_normalizes_local_directory() -> None:
+    projects = FakeProjectRepository()
+    audits = FakeAuditEventRepository()
+    directories = FakeProjectDirectoryGateway(
+        ProjectDirectoryInfo(
+            name="demo-app",
+            path="demo-app",
+            is_git_repo=True,
+            default_branch="main",
+            has_commits=True,
+            is_dirty=False,
+        )
+    )
+    use_case = CreateProjectUseCase(projects, audits, directories)
+
+    project = await use_case.execute("Demo App", "demo-app", " demo-app ")
+
+    assert project.repo_url == "demo-app"
+    assert directories.inspected == ["demo-app"]
+    assert len(audits.events) == 1
+
+
+@pytest.mark.parametrize(
+    ("is_git_repo", "has_commits", "message"),
+    [
+        (False, False, "not a Git repository"),
+        (True, False, "has no commits"),
+    ],
+)
+async def test_create_project_rejects_unready_local_directory(
+    is_git_repo: bool,
+    has_commits: bool,
+    message: str,
+) -> None:
+    projects = FakeProjectRepository()
+    directories = FakeProjectDirectoryGateway(
+        ProjectDirectoryInfo(
+            name="demo-app",
+            path="demo-app",
+            is_git_repo=is_git_repo,
+            default_branch="main" if is_git_repo else None,
+            has_commits=has_commits,
+            is_dirty=False,
+        )
+    )
+    use_case = CreateProjectUseCase(
+        projects,
+        FakeAuditEventRepository(),
+        directories,
+    )
+
+    with pytest.raises(InvalidInputError, match=message):
+        await use_case.execute("Demo App", "demo-app", "demo-app")
+
+    assert projects.projects == {}
+
+
+async def test_create_project_remote_url_skips_directory_validation() -> None:
+    projects = FakeProjectRepository()
+    directories = FakeProjectDirectoryGateway()
+    use_case = CreateProjectUseCase(projects, FakeAuditEventRepository(), directories)
+
+    project = await use_case.execute(
+        "Remote",
+        "remote",
+        "https://example.com/remote.git",
+    )
+
+    assert project.repo_url == "https://example.com/remote.git"
+    assert directories.inspected == []
+
+
+async def test_directory_use_cases_delegate_to_gateway() -> None:
+    info = ProjectDirectoryInfo(
+        name="demo-app",
+        path="demo-app",
+        is_git_repo=True,
+        default_branch="main",
+        has_commits=True,
+        is_dirty=False,
+    )
+    directories = FakeProjectDirectoryGateway(info)
+
+    listed = await ListProjectDirectoriesUseCase(directories).execute()
+    initialized = await InitProjectGitUseCase(directories).execute("demo-app")
+
+    assert listed == [info]
+    assert initialized == info
+    assert directories.listed == 1
+    assert directories.initialized == ["demo-app"]
 
 
 async def test_create_card_allocates_code_and_records_audit() -> None:
@@ -422,11 +613,7 @@ async def test_approve_card_moves_to_done_and_schedules_cleanup(
         worktree_path=worktree_path,
         branch_name=branch_name,
     )
-    cards = FakeCardRepository()
-    cards.cards[card.id] = card
-    audits = FakeAuditEventRepository()
-    queue = FakeJobQueue()
-    use_case = ApproveCardUseCase(cards, audits, queue, _state_machine())
+    use_case, queue, audits, approver, _ = _approval_use_case(card)
 
     saved = await use_case.execute(card.id)
 
@@ -437,7 +624,51 @@ async def test_approve_card_moves_to_done_and_schedules_cleanup(
     assert event.event_type == "card.approved"
     assert event.metadata["from"] == "ready_to_approve"
     assert event.metadata["to"] == "done"
+    assert event.metadata["mode"] == "keep_branch"
     assert queue.cleanup_cards == ([card.id] if expects_cleanup else [])
+    assert queue.cleanup_keep_branch == ([True] if expects_cleanup else [])
+    assert approver.dirty_checks == []
+    assert approver.merges == []
+
+
+async def test_approve_card_merge_mode_checks_dirty_merges_and_deletes_branch() -> None:
+    card = _card(
+        "ready_to_approve",
+        worktree_path="/workspaces/demo/worktrees/kmd-1",
+        branch_name="kumido/kmd-1",
+    )
+    use_case, queue, audits, approver, _ = _approval_use_case(card)
+
+    saved = await use_case.execute(card.id, mode=ApproveMode.MERGE)
+
+    assert saved.column_id == "done"
+    assert approver.dirty_checks == [("demo", "demo-app", "main")]
+    assert approver.merges == [("demo", "demo-app", "kumido/kmd-1", "main")]
+    assert queue.cleanup_cards == [card.id]
+    assert queue.cleanup_keep_branch == [False]
+    event = audits.events[0]
+    assert event.event_type == "card.approved"
+    assert event.metadata["mode"] == "merge"
+    assert event.metadata["branch"] == "kumido/kmd-1"
+
+
+async def test_approve_card_merge_mode_rejects_dirty_default_branch() -> None:
+    card = _card(
+        "ready_to_approve",
+        worktree_path="/workspaces/demo/worktrees/kmd-1",
+        branch_name="kumido/kmd-1",
+    )
+    use_case, queue, audits, approver, cards = _approval_use_case(card)
+    approver.dirty = True
+
+    with pytest.raises(WorkingTreeDirtyError):
+        await use_case.execute(card.id, mode=ApproveMode.MERGE)
+
+    assert card.column_id == "ready_to_approve"
+    assert cards.cards[card.id].column_id == "ready_to_approve"
+    assert approver.merges == []
+    assert queue.cleanup_cards == []
+    assert audits.events == []
 
 
 @pytest.mark.parametrize(
@@ -454,11 +685,7 @@ async def test_approve_card_rejects_invalid_states(
     error_type: type[Exception],
 ) -> None:
     card = _card(column_id, is_blocked=is_blocked)
-    cards = FakeCardRepository()
-    cards.cards[card.id] = card
-    audits = FakeAuditEventRepository()
-    queue = FakeJobQueue()
-    use_case = ApproveCardUseCase(cards, audits, queue, _state_machine())
+    use_case, queue, audits, _, _ = _approval_use_case(card)
 
     with pytest.raises(error_type):
         await use_case.execute(card.id)

@@ -6,7 +6,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.application import CreateProjectUseCase
+from src.application import (
+    CreateProjectUseCase,
+    InitProjectGitUseCase,
+    ListProjectDirectoriesUseCase,
+)
 from src.domain.errors import ProjectNotFoundError
 from src.domain.ports.repositories import ProjectRepository
 from src.interfaces.api.auth import require_admin
@@ -14,13 +18,18 @@ from src.interfaces.api.deps import (
     ApiState,
     get_api_state,
     get_create_project_use_case,
+    get_init_project_git_use_case,
+    get_list_project_directories_use_case,
     get_project_repository,
     get_session,
 )
 from src.interfaces.api.schemas import (
     CreateProjectRequest,
+    InitProjectGitRequest,
+    ProjectDirectoryResponse,
     ProjectResponse,
     WorkflowResponse,
+    project_directory_response,
     project_response,
     workflow_response,
 )
@@ -30,6 +39,34 @@ router = APIRouter(
     tags=["projects"],
     dependencies=[Depends(require_admin)],
 )
+
+
+@router.get("/directories", response_model=list[ProjectDirectoryResponse])
+async def list_project_directories(
+    use_case: Annotated[
+        ListProjectDirectoriesUseCase,
+        Depends(get_list_project_directories_use_case),
+    ],
+) -> list[ProjectDirectoryResponse]:
+    """List local folders available under PROJECTS_ROOT for the folder picker."""
+    directories = await use_case.execute()
+    return [project_directory_response(directory) for directory in directories]
+
+
+@router.post(
+    "/directories/init-git",
+    response_model=ProjectDirectoryResponse,
+)
+async def init_project_git(
+    payload: InitProjectGitRequest,
+    use_case: Annotated[
+        InitProjectGitUseCase,
+        Depends(get_init_project_git_use_case),
+    ],
+) -> ProjectDirectoryResponse:
+    """Initialize Git and an initial commit in a folder under PROJECTS_ROOT."""
+    directory = await use_case.execute(payload.path)
+    return project_directory_response(directory)
 
 
 @router.post("", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED)

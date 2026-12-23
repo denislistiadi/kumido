@@ -7,15 +7,18 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from src.domain.errors import (
+    BranchApprovalError,
     CardBlockedError,
     CardNotFoundError,
     ConfigError,
     DomainError,
     InvalidInputError,
+    InvalidProjectDirectoryError,
     InvalidTransitionError,
     ProjectNotFoundError,
     RunNotCancellableError,
     RunNotFoundError,
+    WorkingTreeDirtyError,
 )
 
 HttpErrorHandler = Callable[[Request, Exception], Awaitable[JSONResponse]]
@@ -56,6 +59,9 @@ def register_exception_handlers(app: FastAPI) -> None:
         InvalidTransitionError: status.HTTP_409_CONFLICT,
         CardBlockedError: status.HTTP_409_CONFLICT,
         RunNotCancellableError: status.HTTP_409_CONFLICT,
+        BranchApprovalError: status.HTTP_409_CONFLICT,
+        WorkingTreeDirtyError: status.HTTP_409_CONFLICT,
+        InvalidProjectDirectoryError: status.HTTP_400_BAD_REQUEST,
         InvalidInputError: status.HTTP_422_UNPROCESSABLE_CONTENT,
         ConfigError: status.HTTP_500_INTERNAL_SERVER_ERROR,
         DomainError: status.HTTP_500_INTERNAL_SERVER_ERROR,

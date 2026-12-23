@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import subprocess
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
@@ -31,6 +32,7 @@ from src.infrastructure.db.repositories import (
     SqlHandoffReportRepository,
     SqlProjectRepository,
 )
+from src.infrastructure.git.worktree_manager import GitWorktreeManager
 from src.infrastructure.queue.arq_queue import (
     LOG_STREAM_EOF,
     control_channel,
@@ -43,6 +45,18 @@ ADMIN_EMAIL = "admin@kumido.local"
 ADMIN_PASSWORD = "correct horse battery staple"
 JWT_SECRET = "test-secret-that-is-at-least-32-characters"
 COOKIE_NAME = "kumido_session"
+
+
+def _git(cwd: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    return result.stdout
 
 
 def _redis_url_with_db(url: str, database: int) -> str:
@@ -74,6 +88,7 @@ def settings(
     password_hash: str,
     test_database_url: str,
     test_redis_url: str,
+    tmp_path: Path,
 ) -> Settings:
     return get_settings().model_copy(
         update={
@@ -81,6 +96,8 @@ def settings(
             "database_url": test_database_url,
             "redis_url": test_redis_url,
             "configs_dir": ROOT / "configs",
+            "workspaces_root": tmp_path / "workspaces",
+            "projects_root": tmp_path / "projects",
             "admin_email": ADMIN_EMAIL,
             "admin_password_hash": password_hash,
             "jwt_secret": JWT_SECRET,
@@ -125,14 +142,18 @@ async def _seed_project_card(
     worktree_path: str | None = None,
     is_blocked: bool = False,
     retry_count: int = 0,
+    project_slug: str = "demo",
+    repo_url: str = "https://github.com/example/demo.git",
+    default_branch: str = "main",
 ) -> tuple[Project, Card]:
     async with session_factory() as session:
         project = await SqlProjectRepository(session).save(
             Project(
                 id=uuid4(),
                 name="Demo",
-                slug="demo",
-                repo_url="https://github.com/example/demo.git",
+                slug=project_slug,
+                repo_url=repo_url,
+                default_branch=default_branch,
             )
         )
         card = await SqlCardRepository(session).save(
@@ -237,6 +258,8 @@ def _parse_sse(body: str) -> list[tuple[str | None, str]]:
     [
         ("GET", "/api/projects", None),
         ("POST", "/api/projects", {}),
+        ("GET", "/api/projects/directories", None),
+        ("POST", "/api/projects/directories/init-git", {"path": "demo"}),
         ("GET", f"/api/projects/{uuid4()}", None),
         ("GET", f"/api/projects/{uuid4()}/workflow", None),
         ("GET", f"/api/cards?project_id={uuid4()}", None),
@@ -457,7 +480,7 @@ async def test_project_card_move_diff_approve_flow(
     queued = await app.state.api.redis.queued_jobs()
     assert any(
         job.function == "cleanup_card_worktree"
-        and tuple(job.args) == (card_id,)
+        and tuple(job.args) == (card_id, True)
         for job in queued
     )
 
@@ -468,6 +491,174 @@ async def test_project_card_move_diff_approve_flow(
         audits = await SqlAuditEventRepository(session).list_by_card(UUID(card_id))
     event_types = {event.event_type for event in audits}
     assert {"card.created", "card.moved", "card.approved"} <= event_types
+
+
+async def test_project_directory_endpoints_and_local_project_creation(
+    client: httpx2.AsyncClient,
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    await _login(client)
+
+    empty = await client.get("/api/projects/directories")
+    assert empty.status_code == 200
+    assert empty.json() == []
+
+    projects_root = settings.projects_root
+    projects_root.mkdir(parents=True)
+    folder = projects_root / "field-app"
+    folder.mkdir()
+    (folder / "README.md").write_text("field\n", encoding="utf-8")
+    (projects_root / ".hidden").mkdir()
+    (projects_root / "node_modules").mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    listed = await client.get("/api/projects/directories")
+    assert listed.status_code == 200
+    assert listed.json() == [
+        {
+            "name": "field-app",
+            "path": "field-app",
+            "is_git_repo": False,
+            "default_branch": None,
+            "has_commits": False,
+            "is_dirty": False,
+        }
+    ]
+
+    not_ready = await client.post(
+        "/api/projects",
+        json={
+            "name": "Field App",
+            "slug": "field-app",
+            "repo_url": "field-app",
+        },
+    )
+    assert not_ready.status_code == 422
+    assert "not a Git repository" in not_ready.json()["detail"]
+
+    traversal = await client.post(
+        "/api/projects/directories/init-git",
+        json={"path": "../outside"},
+    )
+    assert traversal.status_code == 400
+    absolute_traversal = await client.post(
+        "/api/projects/directories/init-git",
+        json={"path": str(outside)},
+    )
+    assert absolute_traversal.status_code == 400
+    traversal_project = await client.post(
+        "/api/projects",
+        json={"name": "Bad", "slug": "bad", "repo_url": "../outside"},
+    )
+    assert traversal_project.status_code == 400
+
+    initialized = await client.post(
+        "/api/projects/directories/init-git",
+        json={"path": "field-app"},
+    )
+    assert initialized.status_code == 200
+    initialized_body = initialized.json()
+    assert initialized_body["name"] == "field-app"
+    assert initialized_body["path"] == "field-app"
+    assert initialized_body["is_git_repo"] is True
+    assert initialized_body["default_branch"] == "main"
+    assert initialized_body["has_commits"] is True
+    assert initialized_body["is_dirty"] is False
+
+    listed_after = await client.get("/api/projects/directories")
+    assert listed_after.status_code == 200
+    assert listed_after.json() == [initialized_body]
+
+    created = await client.post(
+        "/api/projects",
+        json={
+            "name": "Field App",
+            "slug": "field-app",
+            "repo_url": "field-app",
+            "default_branch": "main",
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["repo_url"] == "field-app"
+
+
+async def test_merge_approval_merges_local_branch_and_rejects_dirty_tree(
+    client: httpx2.AsyncClient,
+    app: FastAPI,
+    session_factory: async_sessionmaker[AsyncSession],
+    settings: Settings,
+) -> None:
+    await _login(client)
+    repo = settings.projects_root / "local-demo"
+    repo.mkdir(parents=True)
+    (repo / "README.md").write_text("base\n", encoding="utf-8")
+    initialized = await client.post(
+        "/api/projects/directories/init-git",
+        json={"path": "local-demo"},
+    )
+    assert initialized.status_code == 200
+
+    manager = GitWorktreeManager(settings.workspaces_root, settings.projects_root)
+    await manager.ensure_repo("local-demo", "local-demo", default_branch="main")
+    info = await manager.create_worktree("local-demo", "KMD-1", base_branch="main")
+    (info.worktree_path / "README.md").write_text("base\nfeature\n", encoding="utf-8")
+    _git(
+        info.worktree_path,
+        "-c",
+        "user.name=Kumido Test",
+        "-c",
+        "user.email=test@kumido.local",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-am",
+        "add feature",
+    )
+    project, card = await _seed_project_card(
+        session_factory,
+        column_id="ready_to_approve",
+        branch_name=info.branch_name,
+        worktree_path=str(info.worktree_path),
+        project_slug="local-demo",
+        repo_url="local-demo",
+    )
+
+    (repo / "README.md").write_text("base\ndirty\n", encoding="utf-8")
+    dirty = await client.post(
+        f"/api/cards/{card.id}/approve",
+        json={"mode": "merge"},
+    )
+    assert dirty.status_code == 409
+    assert "uncommitted changes" in dirty.json()["detail"]
+    detail = await client.get(f"/api/cards/{card.id}")
+    assert detail.status_code == 200
+    assert detail.json()["column_id"] == "ready_to_approve"
+    queued = await app.state.api.redis.queued_jobs()
+    assert not any(job.function == "cleanup_card_worktree" for job in queued)
+
+    (repo / "README.md").write_text("base\n", encoding="utf-8")
+    merged = await client.post(
+        f"/api/cards/{card.id}/approve",
+        json={"mode": "merge"},
+    )
+    assert merged.status_code == 200
+    assert merged.json()["column_id"] == "done"
+    assert _git(repo, "branch", "--show-current").strip() == "main"
+    assert "feature" in (repo / "README.md").read_text(encoding="utf-8")
+    queued = await app.state.api.redis.queued_jobs()
+    assert any(
+        job.function == "cleanup_card_worktree"
+        and tuple(job.args) == (str(card.id), False)
+        for job in queued
+    )
+    async with session_factory() as session:
+        audits = await SqlAuditEventRepository(session).list_by_card(card.id)
+    approved_events = [event for event in audits if event.event_type == "card.approved"]
+    assert len(approved_events) == 1
+    assert approved_events[0].metadata["mode"] == "merge"
+    assert project.slug == "local-demo"
 
 
 @pytest.mark.parametrize(
@@ -765,6 +956,8 @@ async def test_openapi_schema_documents_all_api_endpoints(
         "/api/auth/logout",
         "/api/auth/me",
         "/api/projects",
+        "/api/projects/directories",
+        "/api/projects/directories/init-git",
         "/api/projects/{project_id}",
         "/api/projects/{project_id}/workflow",
         "/api/cards",

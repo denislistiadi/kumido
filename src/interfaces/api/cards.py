@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application import ApproveCardUseCase, CreateCardUseCase, MoveCardUseCase
+from src.domain.approval import ApproveMode
 from src.domain.errors import CardNotFoundError, ProjectNotFoundError
 from src.domain.ports.queue import JobQueue
 from src.domain.ports.repositories import (
@@ -16,6 +17,7 @@ from src.domain.ports.repositories import (
     HandoffReportRepository,
     ProjectRepository,
 )
+from src.infrastructure.git.worktree_manager import GitWorktreeManager
 from src.interfaces.api.auth import require_admin
 from src.interfaces.api.deps import (
     ApiState,
@@ -27,8 +29,10 @@ from src.interfaces.api.deps import (
     get_job_queue,
     get_project_repository,
     get_session,
+    get_worktree_manager,
 )
 from src.interfaces.api.schemas import (
+    ApproveCardRequest,
     CardDetailResponse,
     CardDiffResponse,
     CardResponse,
@@ -165,8 +169,12 @@ async def approve_card(
     queue: Annotated[JobQueue, Depends(get_job_queue)],
     state: Annotated[ApiState, Depends(get_api_state)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    worktree_manager: Annotated[
+        GitWorktreeManager, Depends(get_worktree_manager)
+    ],
+    payload: ApproveCardRequest | None = None,
 ) -> CardResponse:
-    """Approve a ready card into done and schedule worktree cleanup."""
+    """Approve a ready card into done, keeping or merging its local branch."""
     card = await cards.get_by_id(card_id)
     if card is None:
         raise CardNotFoundError(card_id)
@@ -175,10 +183,15 @@ async def approve_card(
         raise ProjectNotFoundError(card.project_id)
     use_case = ApproveCardUseCase(
         cards,
+        projects,
         audit_events,
         queue,
         state.state_machine_for(project.workflow_name),
+        worktree_manager,
     )
-    approved = await use_case.execute(card_id)
+    approved = await use_case.execute(
+        card_id,
+        mode=payload.mode if payload is not None else ApproveMode.KEEP_BRANCH,
+    )
     await session.commit()
     return card_response(approved)

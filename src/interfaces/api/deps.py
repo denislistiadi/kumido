@@ -9,9 +9,15 @@ from arq.connections import ArqRedis, create_pool
 from fastapi import Depends, FastAPI, Request
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from src.application import CancelRunUseCase, CreateProjectUseCase
+from src.application import (
+    CancelRunUseCase,
+    CreateProjectUseCase,
+    InitProjectGitUseCase,
+    ListProjectDirectoriesUseCase,
+)
 from src.config import Settings, get_settings
 from src.domain.agents import AgentRegistry
+from src.domain.ports.project_directories import ProjectDirectoryGateway
 from src.domain.ports.queue import JobQueue
 from src.domain.ports.repositories import (
     AgentRunRepository,
@@ -31,6 +37,8 @@ from src.infrastructure.db.repositories import (
     SqlProjectRepository,
 )
 from src.infrastructure.db.session import build_engine, build_session_factory
+from src.infrastructure.git.directory_service import ProjectDirectoryService
+from src.infrastructure.git.worktree_manager import GitWorktreeManager
 from src.infrastructure.queue.arq_queue import ArqJobQueue, redis_settings_from_url
 
 
@@ -45,6 +53,8 @@ class ApiState:
     queue: ArqJobQueue
     config_loader: YAMLConfigLoader
     agent_registry: AgentRegistry
+    directories: ProjectDirectoryGateway
+    worktree_manager: GitWorktreeManager
     _workflows: dict[str, WorkflowDefinition] = field(
         default_factory=dict,
         init=False,
@@ -101,6 +111,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 queue=ArqJobQueue(redis),
                 config_loader=loader,
                 agent_registry=registry,
+                directories=ProjectDirectoryService(settings.projects_root),
+                worktree_manager=GitWorktreeManager(
+                    settings.workspaces_root,
+                    settings.projects_root,
+                ),
             )
             yield
         finally:
@@ -163,11 +178,36 @@ def get_job_queue(state: Annotated[ApiState, Depends(get_api_state)]) -> JobQueu
     return state.queue
 
 
+def get_project_directories(
+    state: Annotated[ApiState, Depends(get_api_state)],
+) -> ProjectDirectoryGateway:
+    return state.directories
+
+
+def get_worktree_manager(
+    state: Annotated[ApiState, Depends(get_api_state)],
+) -> GitWorktreeManager:
+    return state.worktree_manager
+
+
 def get_create_project_use_case(
     projects: Annotated[ProjectRepository, Depends(get_project_repository)],
     audit_events: Annotated[AuditEventRepository, Depends(get_audit_event_repository)],
+    directories: Annotated[ProjectDirectoryGateway, Depends(get_project_directories)],
 ) -> CreateProjectUseCase:
-    return CreateProjectUseCase(projects, audit_events)
+    return CreateProjectUseCase(projects, audit_events, directories)
+
+
+def get_list_project_directories_use_case(
+    directories: Annotated[ProjectDirectoryGateway, Depends(get_project_directories)],
+) -> ListProjectDirectoriesUseCase:
+    return ListProjectDirectoriesUseCase(directories)
+
+
+def get_init_project_git_use_case(
+    directories: Annotated[ProjectDirectoryGateway, Depends(get_project_directories)],
+) -> InitProjectGitUseCase:
+    return InitProjectGitUseCase(directories)
 
 
 def get_cancel_run_use_case(

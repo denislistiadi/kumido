@@ -5,6 +5,8 @@ from uuid import uuid4
 from src.domain.entities.audit_event import AuditEvent
 from src.domain.entities.project import Project
 from src.domain.errors import InvalidInputError
+from src.domain.git_source import is_remote_git_url
+from src.domain.ports.project_directories import ProjectDirectoryGateway
 from src.domain.ports.repositories import AuditEventRepository, ProjectRepository
 
 
@@ -15,9 +17,11 @@ class CreateProjectUseCase:
         self,
         projects: ProjectRepository,
         audit_events: AuditEventRepository,
+        directories: ProjectDirectoryGateway | None = None,
     ) -> None:
         self._projects = projects
         self._audit_events = audit_events
+        self._directories = directories
 
     async def execute(
         self,
@@ -40,6 +44,21 @@ class CreateProjectUseCase:
         blank = [field for field, value in normalized.items() if not value]
         if blank:
             raise InvalidInputError(f"Project fields must not be blank: {', '.join(blank)}")
+
+        source = normalized["repo_url"]
+        if self._directories is not None and not is_remote_git_url(source):
+            directory = await self._directories.inspect_directory(source)
+            if not directory.is_git_repo:
+                raise InvalidInputError(
+                    f"Local project directory {directory.path!r} is not a Git repository. "
+                    "Initialize Git first."
+                )
+            if not directory.has_commits:
+                raise InvalidInputError(
+                    f"Local project directory {directory.path!r} has no commits. "
+                    "Create an initial commit first."
+                )
+            normalized["repo_url"] = directory.path
 
         project = Project(
             id=uuid4(),
